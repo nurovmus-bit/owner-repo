@@ -1,0 +1,6 @@
+{
+  "name": "Panurtex AI — WhatsApp Ассистент и Inbox",
+  "description": "Собственный AI-ассистент для WhatsApp и общий командный inbox для Panurtex: ответы 24/7 на кыргызском и русском, распознавание голосовых, скоринг горячих лидов и передача менеджеру.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

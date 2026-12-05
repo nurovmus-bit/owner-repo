@@ -1,0 +1,196 @@
+export type UiLang = 'ru' | 'kg';
+
+export const UI_COPY = {
+  ru: {
+    navInbox: 'Общий inbox',
+    navProduction: 'Цех и заказы',
+    navSimulator: 'Тест ассистента',
+    navKnowledge: 'Услуги и цены',
+    navIntegration: 'Аналитика и каналы',
+    newTestChat: 'Новый тест-чат',
+    searchPlaceholder: 'Поиск по имени, телефону, услуге...',
+    filterAll: 'Все',
+    filterHot: 'Горячие',
+    filterManager: 'Менеджер',
+    filterFollowup: 'Follow-up',
+    filterWon: 'Купили',
+    tempHot: 'Горячий',
+    tempWarm: 'Тёплый',
+    tempCold: 'Холодный',
+    needsManager: 'Нужен менеджер',
+    aiModeActive: 'AI отвечает 24/7',
+    managerModeActive: 'В работе у менеджера',
+    takeChat: 'Взять чат',
+    returnToAi: 'Вернуть AI',
+    callClient: 'Позвонить',
+    markWon: 'Купил',
+    openCalculator: 'Калькулятор КП',
+    generateFollowup: 'AI Follow-up',
+    attachSample: 'Образцы работ',
+    dealClosed: 'Сделка закрыта',
+    dealAmountPlaceholder: 'Сумма заказа в сомах (напр. 28000)',
+    confirmWon: 'Сохранить и в цех',
+    cancel: 'Отмена',
+    aiReplied: 'Ответил AI',
+    managerReplied: 'Менеджер',
+    reasonPrefix: 'Причина:',
+    escalationPrefix: 'Отмечено для менеджера:',
+    composerPlaceholder: 'Напишите ответ клиенту от имени менеджера...',
+    composerAiBanner:
+      'Сейчас в этом чате отвечает AI-ассистент. Нажмите «Взять чат» или начните писать, чтобы подключиться.',
+    send: 'Отправить',
+    orderCardTitle: 'Детали заказа',
+    fieldService: 'Услуга',
+    fieldQuantity: 'Тираж',
+    fieldDeadline: 'Срок',
+    fieldEstimate: 'Ориентир',
+    fieldMockup: 'Макет / файл',
+    mockupYes: 'Получен (проверить менеджеру)',
+    mockupNo: 'Ещё не прислан',
+    saveOrderDetails: 'Сохранить детали',
+    saved: 'Сохранено',
+    quickClientTest: 'Проверить ответ AI в этом чате',
+    quickClientPlaceholder: 'Написать от имени клиента (RU или KG)...',
+    sendAsClient: 'От клиента',
+    voiceMessage: 'Голосовое сообщение',
+    transcriptLabel: 'Расшифровка',
+    fileAttached: 'Файл макета',
+    noChatsTitle: 'Чатов по фильтру нет',
+    noChatsDesc:
+      'Измените фильтр или запустите тестовый диалог, чтобы проверить ответы ассистента.',
+    openSimulator: 'Открыть тест ассистента',
+    simTitle: 'Тестирование ассистента на ваших ценах',
+    simSubtitle:
+      'Пишите текстом на русском или кыргызском, записывайте голосовые, просите фото примеров или отправляйте макет — диалог сразу появится в Общем inbox.',
+    recordVoice: 'Записать голосовое',
+    stopRecording: 'Остановить и отправить',
+    attachMockup: 'Отправить макет',
+    openInInbox: 'Открыть в Общем inbox',
+    resetSimChat: 'Новый диалог',
+    inspectorTitle: 'Разбор ассистента в реальном времени',
+    kbTitle: 'Прайс, портфолио и правила ассистента',
+    kbSubtitle:
+      'Обновите цены, сроки или примеры работ — AI-ассистент начнёт отвечать по новым данным мгновенно.',
+    addService: 'Добавить услугу',
+    saveKnowledge: 'Сохранить изменения',
+    intTitle: 'Сводка директора и подключение каналов',
+    intSubtitle:
+      'WhatsApp, Instagram Direct и Telegram в одном окне — без абонентской платы $249/мес.',
+    prodTitle: 'Производственная доска цеха',
+    prodSubtitle:
+      'Все закрытые сделки автоматически попадают сюда. Когда заказ готов — уведомите клиента в один клик.',
+    addOrder: 'Новый заказ в цех',
+    stageMockup: 'Макет',
+    stagePrinting: 'Печать / Вышивка',
+    stageReady: 'Готов к выдаче',
+    stageDelivered: 'Выдан клиенту',
+    notifyReady: 'Уведомить: готов!',
+    notifiedReadyLabel: 'Клиент уведомлён',
+  },
+  kg: {
+    navInbox: 'Жалпы inbox',
+    navProduction: 'Цех жана буйрутма',
+    navSimulator: 'Ассистентти текшерүү',
+    navKnowledge: 'Кызматтар жана баалар',
+    navIntegration: 'Аналитика жана каналдар',
+    newTestChat: 'Жаңы тест-чат',
+    searchPlaceholder: 'Аты, номери же кызмат боюнча издөө...',
+    filterAll: 'Баары',
+    filterHot: 'Ысык',
+    filterManager: 'Менеджер',
+    filterFollowup: 'Follow-up',
+    filterWon: 'Сатып алды',
+    tempHot: 'Ысык',
+    tempWarm: 'Жылуу',
+    tempCold: 'Суук',
+    needsManager: 'Менеджер керек',
+    aiModeActive: 'AI 24/7 жооп берет',
+    managerModeActive: 'Менеджер алып жатат',
+    takeChat: 'Чатты алуу',
+    returnToAi: 'AIга кайтаруу',
+    callClient: 'Чалуу',
+    markWon: 'Сатып алды',
+    openCalculator: 'КП Калькулятор',
+    generateFollowup: 'AI Follow-up',
+    attachSample: 'Иш үлгүлөрү',
+    dealClosed: 'Сатуу жабылды',
+    dealAmountPlaceholder: 'Буйрутма суммасы сом менен (мис. 28000)',
+    confirmWon: 'Сактоо жана цехке',
+    cancel: 'Жокко чыгаруу',
+    aiReplied: 'AI жооп берди',
+    managerReplied: 'Менеджер',
+    reasonPrefix: 'Себеби:',
+    escalationPrefix: 'Менеджер үчүн белгиленди:',
+    composerPlaceholder: 'Менеджердин атынан кардарга жооп жазыңыз...',
+    composerAiBanner:
+      'Бул чатта азыр AI-ассистент жооп берип жатат. Кошулуу үчүн «Чатты алуу» баскычын басыңыз же жазып баштаңыз.',
+    send: 'Жөнөтүү',
+    orderCardTitle: 'Буйрутманын чоо-жайы',
+    fieldService: 'Кызмат',
+    fieldQuantity: 'Тираж / саны',
+    fieldDeadline: 'Мөөнөтү',
+    fieldEstimate: 'Болжолдуу баа',
+    fieldMockup: 'Макет / файл',
+    mockupYes: 'Келди (менеджер текшериши керек)',
+    mockupNo: 'Азырынча жөнөтүлө элек',
+    saveOrderDetails: 'Маалыматты сактоо',
+    saved: 'Сакталды',
+    quickClientTest: 'Бул чатта AI жообун текшерүү',
+    quickClientPlaceholder: 'Кардардын атынан жазуу (KG же RU)...',
+    sendAsClient: 'Кардардан',
+    voiceMessage: 'Үн билдирүү',
+    transcriptLabel: 'Чечмелениши',
+    fileAttached: 'Макет файлы',
+    noChatsTitle: 'Бул чыпка боюнча чат жок',
+    noChatsDesc:
+      'Чыпканы өзгөртүңүз же ассистентти текшерүү үчүн тест диалог баштаңыз.',
+    openSimulator: 'Ассистентти текшерүү',
+    simTitle: 'Өз бааларыңызда ассистентти текшерүү',
+    simSubtitle:
+      'Кыргызча же орусча жазыңыз, үн жаздырыңыз, иш үлгүсүн сураңыз же макет жөнөтүңүз — баары дароо Жалпы inboxто көрүнөт.',
+    recordVoice: 'Үн жаздыруу',
+    stopRecording: 'Токтотуп жөнөтүү',
+    attachMockup: 'Макет жөнөтүү',
+    openInInbox: 'Жалпы inboxто ачуу',
+    resetSimChat: 'Жаңы диалог',
+    inspectorTitle: 'Ассистенттин түз талдоосу',
+    kbTitle: 'Прайс, портфолио жана эрежелер',
+    kbSubtitle:
+      'Бааларды, мөөнөттөрдү же үлгүлөрдү өзгөртүңүз — AI-ассистент дароо жаңы маалымат менен жооп берет.',
+    addService: 'Кызмат кошуу',
+    saveKnowledge: 'Өзгөртүүлөрдү сактоо',
+    intTitle: 'Директордун сводкасы жана каналдар',
+    intSubtitle:
+      'WhatsApp, Instagram Direct жана Telegram бир терезеде — айына $249 төлөбөстөн.',
+    prodTitle: 'Цехтин өндүрүш тактасы',
+    prodSubtitle:
+      '«Сатып алды» деген бардык буйрутмалар автоматтык түрдө бул жерге түшөт. Даяр болгондо кардарга бир баскыч менен кабарлаңыз.',
+    addOrder: 'Цехке жаңы буйрутма',
+    stageMockup: 'Макет',
+    stagePrinting: 'Басуу / Сайма',
+    stageReady: 'Берүүгө даяр',
+    stageDelivered: 'Берилди',
+    notifyReady: 'Кабарлоо: даяр!',
+    notifiedReadyLabel: 'Кардарга кабарланды',
+  },
+} as const;
+
+export function formatTime(iso: string): string {
+  try {
+    const d = new Date(iso);
+    return d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return '';
+  }
+}
+
+export function formatSom(amount: number): string {
+  return `${new Intl.NumberFormat('ru-RU').format(amount)} сом`;
+}
+
+export function channelLabel(channel: string): string {
+  if (channel === 'instagram') return 'Instagram';
+  if (channel === 'telegram') return 'Telegram';
+  if (channel === 'simulator') return 'Тест';
+  return 'WhatsApp';
+}
