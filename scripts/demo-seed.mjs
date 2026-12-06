@@ -5,9 +5,9 @@ const sql = postgres(process.env.DATABASE_URL, { max: 1 });
 await sql`INSERT INTO settings VALUES ('knowledge', ${readFileSync(process.argv[2], "utf8")})
           ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
 const msgs = [
-  "Саламатсызбы! Жумушчу комбинезон тигесиздерби? Баасы канча?",
-  "Бизге 60 даана керек, курулуш компаниясыбыз. Канча күндө даяр болот?",
-  "Логотип да салса болобу? Менеджер менен сүйлөшсөм болобу, келишим түзгөнү жатабыз",
+  "Саламатсызбы! Футболкага логотип басасыздарбы? Баасы канча?",
+  "80 даана керек, кара футболка, жумага чейин үлгүрөсүздөрбү?",
+  "Кепкаларга да вышивка керек, 80 даана. Жалпы канча болот?",
 ];
 for (const text of msgs) {
   const r = await fetch("http://localhost:3000/api/dev/simulate", {

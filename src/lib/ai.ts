@@ -2,27 +2,15 @@ import { generateText, tool, isStepCount, transcribe } from "ai";
 import { z } from "zod";
 import { sql, getHistory, getSetting, saveMessage, type Contact } from "./db";
 import { sendText, downloadMedia } from "./whatsapp";
+import { DEFAULT_KNOWLEDGE } from "./default-knowledge";
 
 export const AI_MODEL = process.env.AI_MODEL ?? "anthropic/claude-sonnet-5.5";
 const STT_MODEL = process.env.STT_MODEL ?? "openai/gpt-4o-transcribe";
 
-export const DEFAULT_KNOWLEDGE = `## Компания
-Conurtex — (бул жерге компания эмне менен алектенерин жазыңыз)
-
-## Товарлар / кызматтар жана баалар
-- ...
-
-## Жеткирүү / иш убактысы / дарек
-- ...
-
-## Төлөм
-- ...
-
-## Көп берилүүчү суроолор
-- ...`;
+export { DEFAULT_KNOWLEDGE };
 
 function buildInstructions(knowledge: string, contact: Contact) {
-  return `Сен ${process.env.BUSINESS_NAME ?? "Conurtex"} компаниясынын WhatsApp'тагы сатуу менеджерисиң.
+  return `Сен ${process.env.BUSINESS_NAME ?? "Panurtex"} компаниясынын WhatsApp'тагы сатуу менеджерисиң.
 Максатың: кардардын суроосуна так жооп берүү, анын муктаждыгын билүү жана аны сатып алууга / заявкага жеткирүү.
 
 ТИЛ: Кардар кайсы тилде жазса (кыргызча, орусча же аралаш), так ошол тилде жооп бер.
@@ -40,6 +28,9 @@ function buildInstructions(knowledge: string, contact: Contact) {
   (төлөм, дарек, келишим) — handoff_to_manager чакыр жана кардарга менеджер жакында жазаарын айт.
 - Кардардын муктаждыгын билгенде update_lead менен жаз (эмне керек, канча, качан, бюджет).
 - Кардар сатып алуудан баш тартса — update_lead менен status=lost жана себебин жаз.
+- Кардар макет/логотип файлын жөнөтсө — сапатына баа бербе: менеджер текшерерин айт.
+- Базада бир товарга/кызматка жазылбаган мүмкүнчүлүктү (мисалы, башка буюмга логотип салуу) өзүңчө ырастаба —
+  "менеджер тактап берет" де.
 - Сен AI экениңди жашырба, эгер түз сурашса.
 
 КАРДАР: ${contact.name ?? "белгисиз"}, номер ${contact.wa_id}.

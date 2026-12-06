@@ -14,7 +14,7 @@ export default async function TestChat() {
     <div className="h-full overflow-y-auto p-8 flex gap-8">
       <div className="w-[380px] h-[680px] shrink-0 rounded-[2.5rem] border-[10px] border-slate-900 bg-[#efeae2] flex flex-col overflow-hidden shadow-xl">
         <div className="bg-emerald-800 text-white px-4 py-3">
-          <div className="font-semibold">Conurtex</div>
+          <div className="font-semibold">Panurtex</div>
           <div className="text-xs text-emerald-200">AI-менеджер · тест</div>
         </div>
         <div className="flex-1 overflow-y-auto p-3">

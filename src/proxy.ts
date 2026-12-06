@@ -11,7 +11,7 @@ export function proxy(req: NextRequest) {
   }
   return new NextResponse("Кирүү үчүн сырсөз керек", {
     status: 401,
-    headers: { "WWW-Authenticate": 'Basic realm="Conurtex Admin"' },
+    headers: { "WWW-Authenticate": 'Basic realm="Panurtex Admin"' },
   });
 }
 

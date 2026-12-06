@@ -3,7 +3,7 @@ import Link from "next/link";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Conurtex · WhatsApp AI-менеджер",
+  title: "Panurtex · WhatsApp AI-менеджер",
   description: "WhatsApp кардарларына AI жооп берет, менеджерлер көзөмөлдөйт",
 };
 
@@ -20,7 +20,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="h-full flex bg-slate-100 text-slate-900 antialiased">
         <aside className="w-56 shrink-0 bg-emerald-900 text-emerald-50 flex flex-col">
           <div className="px-5 py-5 border-b border-emerald-800">
-            <div className="text-lg font-bold">Conurtex</div>
+            <div className="text-lg font-bold">Panurtex</div>
             <div className="text-xs text-emerald-300">WhatsApp AI-менеджер</div>
           </div>
           <nav className="flex flex-col p-2 gap-1">
