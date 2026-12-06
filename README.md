@@ -1,36 +1,26 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Conurtex · WhatsApp AI-менеджер
 
-## Getting Started
+Кардарлар WhatsApp'ка жазат → AI-менеджер (кыргызча/орусча) жооп берет, лидди квалификациялайт,
+керек болсо тирүү менеджерге өткөрөт. Менеджерлер бардык диалогду бир панелден көрөт.
 
-First, run the development server:
+## Этаптар
+- [x] **Этап 0–1:** каркас, Meta webhook, AI-менеджер, Inbox, тест-чат, аналитика, билим базасы
+- [ ] **Этап 2:** Vercel'ге жайгаштыруу + Neon Postgres
+- [ ] **Этап 3:** Conurtex'тин WhatsApp Business номерин Meta Cloud API'ге туташтыруу (coexistence)
+- [ ] **Этап 4:** үн билдирүүлөрдү чыныгы WhatsApp'та текшерүү, follow-up эскертмелер
+- [ ] **Этап 5:** менеджерлердин аккаунттары жана ролдору, Telegram/Instagram эскертмелери
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+## Локалдык иштетүү
 ```
+cp .env.example .env.local   # DATABASE_URL жана башкаларды толтуруңуз
+node --env-file=.env.local scripts/migrate.mjs
+npm run dev
+```
+http://localhost:3000/test — тест-чат (WhatsApp туташпаса деле иштейт).
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Түзүлүшү
+- `src/app/api/whatsapp/webhook` — Meta webhook (GET текшерүү, POST билдирүүлөр, колтамга текшерүү)
+- `src/lib/inbound.ts` — билдирүүлөрдү иштетүү, үндү текстке айландыруу, AI жоопту чакыруу
+- `src/lib/ai.ts` — AI-менеджер: промпт, `update_lead` жана `handoff_to_manager` куралдары
+- `src/lib/whatsapp.ts` — Cloud API: жөнөтүү, "окулду"/"жазып жатат", медиа, webhook талдоо
+- `db/schema.sql` — contacts, messages, settings
