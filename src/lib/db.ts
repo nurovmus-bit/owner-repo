@@ -1,15 +1,38 @@
-import postgres from "postgres";
+import { Pool, types } from "pg";
+import { attachDatabasePool } from "@vercel/functions";
 
-const globalForDb = globalThis as unknown as { sql?: postgres.Sql };
+// BIGINT (id) маанилерин string эмес, number катары кайтаруу
+types.setTypeParser(20, (v) => Number(v));
 
-export const sql =
-  globalForDb.sql ??
-  postgres(process.env.DATABASE_URL ?? "postgres://localhost/conurtex", {
+const globalForDb = globalThis as unknown as { pool?: Pool };
+
+/** Neon'дун pooled (-pooler) подключениеси: Vercel Functions үчүн сунушталган вариант. */
+export const pool =
+  globalForDb.pool ??
+  new Pool({
+    connectionString: process.env.DATABASE_URL ?? "postgres://localhost/panurtex",
     max: 5,
-    idle_timeout: 20,
+    idleTimeoutMillis: 5000,
   });
 
-if (process.env.NODE_ENV !== "production") globalForDb.sql = sql;
+if (!globalForDb.pool) {
+  globalForDb.pool = pool;
+  // Fluid compute токтоордо бош байланыштарды туура жабат
+  attachDatabasePool(pool);
+}
+
+/**
+ * Tagged template: sql`SELECT * FROM t WHERE id = ${id}` → параметрленген суроо ($1, $2, …).
+ * SQL-инъекциядан коопсуз: маанилер текстке кошулбайт, өзүнчө жөнөтүлөт.
+ */
+export async function sql<T = Record<string, unknown>[]>(
+  strings: TemplateStringsArray,
+  ...values: unknown[]
+): Promise<T> {
+  const text = strings.reduce((acc, part, i) => acc + `$${i}` + part);
+  const res = await pool.query(text, values);
+  return res.rows as T;
+}
 
 export type Contact = {
   id: number;
