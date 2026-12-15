@@ -20,5 +20,5 @@ export function proxy(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!api/whatsapp/webhook|_next/static|_next/image|favicon.ico).*)"],
+  matcher: ["/((?!api/whatsapp/webhook|api/health|_next/static|_next/image|favicon.ico).*)"],
 };
