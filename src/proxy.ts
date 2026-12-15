@@ -3,7 +3,11 @@ import { NextResponse, type NextRequest } from "next/server";
 /** Админ панелин жөнөкөй сырсөз менен коргоо (ADMIN_PASSWORD). WhatsApp webhook ачык калат. */
 export function proxy(req: NextRequest) {
   const password = process.env.ADMIN_PASSWORD;
-  if (!password) return NextResponse.next(); // локалдык иштеп чыгууда сырсөз жок
+  if (!password) {
+    // Локалдык иштеп чыгууда сырсөз жок болсо болот; Vercel'де болсо панель жабык турат
+    if (!process.env.VERCEL) return NextResponse.next();
+    return new NextResponse("ADMIN_PASSWORD коюлган эмес: Vercel → Settings → Environment Variables", { status: 503 });
+  }
   const auth = req.headers.get("authorization");
   if (auth?.startsWith("Basic ")) {
     const [, pass] = atob(auth.slice(6)).split(":");
