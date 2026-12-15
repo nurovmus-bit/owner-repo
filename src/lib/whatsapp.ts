@@ -1,19 +1,44 @@
 import crypto from "node:crypto";
+import { getSetting } from "./db";
 
 /**
  * Meta WhatsApp Cloud API менен иштөө.
- * WA_ACCESS_TOKEN жок болсо — "тест режим": билдирүүлөр WhatsAppка кетпейт,
- * консолго гана жазылат. Бул Meta туташканга чейин бардыгын текшерүүгө мүмкүндүк берет.
+ * Туташуу маалыматы env'ден (WA_*) же админ-панелдеги «WhatsApp туташтыруу» бетинен (DB settings) алынат.
+ * Токен жок болсо — "тест режим": билдирүүлөр WhatsAppка кетпейт, консолго гана жазылат.
  */
 const GRAPH = `https://graph.facebook.com/${process.env.WA_GRAPH_VERSION ?? "v24.0"}`;
 
-export const isLive = () => Boolean(process.env.WA_ACCESS_TOKEN && process.env.WA_PHONE_NUMBER_ID);
+export type WaConfig = { token: string; phoneNumberId: string; appSecret: string; wabaId: string };
 
-async function graph(path: string, body?: unknown, method = "POST") {
+let cache: { at: number; cfg: WaConfig } | null = null;
+
+export async function getWaConfig(): Promise<WaConfig> {
+  if (cache && Date.now() - cache.at < 30_000) return cache.cfg;
+  const cfg: WaConfig = {
+    token: process.env.WA_ACCESS_TOKEN || (await getSetting("wa_access_token")),
+    phoneNumberId: process.env.WA_PHONE_NUMBER_ID || (await getSetting("wa_phone_number_id")),
+    appSecret: process.env.WA_APP_SECRET || (await getSetting("wa_app_secret")),
+    wabaId: process.env.WA_WABA_ID || (await getSetting("wa_waba_id")),
+  };
+  cache = { at: Date.now(), cfg };
+  return cfg;
+}
+
+export function resetWaConfigCache() {
+  cache = null;
+}
+
+export async function isLive() {
+  const c = await getWaConfig();
+  return Boolean(c.token && c.phoneNumberId);
+}
+
+export async function graph(path: string, body?: unknown, method = "POST") {
+  const { token } = await getWaConfig();
   const res = await fetch(`${GRAPH}/${path}`, {
     method,
     headers: {
-      Authorization: `Bearer ${process.env.WA_ACCESS_TOKEN}`,
+      Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",
     },
     body: body ? JSON.stringify(body) : undefined,
@@ -27,11 +52,12 @@ async function graph(path: string, body?: unknown, method = "POST") {
 
 /** Кардарга текст жөнөтөт. WhatsApp message id кайтарат. */
 export async function sendText(to: string, text: string): Promise<string> {
-  if (!isLive()) {
+  if (!(await isLive())) {
     console.log(`[WA тест режим] → ${to}: ${text}`);
     return `test_${crypto.randomUUID()}`;
   }
-  const json = await graph(`${process.env.WA_PHONE_NUMBER_ID}/messages`, {
+  const { phoneNumberId } = await getWaConfig();
+  const json = await graph(`${phoneNumberId}/messages`, {
     messaging_product: "whatsapp",
     recipient_type: "individual",
     to,
@@ -41,10 +67,23 @@ export async function sendText(to: string, text: string): Promise<string> {
   return json.messages?.[0]?.id ?? `unknown_${crypto.randomUUID()}`;
 }
 
+/** Бекитилген шаблон жөнөтүү (24 сааттык терезеден тышкары, мисалы hello_world). */
+export async function sendTemplate(to: string, name: string, language = "en_US"): Promise<string> {
+  const { phoneNumberId } = await getWaConfig();
+  const json = await graph(`${phoneNumberId}/messages`, {
+    messaging_product: "whatsapp",
+    to,
+    type: "template",
+    template: { name, language: { code: language } },
+  });
+  return json.messages?.[0]?.id ?? "";
+}
+
 /** Билдирүүнү "окулду" деп белгилеп, "жазып жатат..." индикаторун көрсөтөт. */
 export async function markReadWithTyping(messageId: string) {
-  if (!isLive() || messageId.startsWith("test_")) return;
-  await graph(`${process.env.WA_PHONE_NUMBER_ID}/messages`, {
+  if (!(await isLive()) || messageId.startsWith("test_")) return;
+  const { phoneNumberId } = await getWaConfig();
+  await graph(`${phoneNumberId}/messages`, {
     messaging_product: "whatsapp",
     status: "read",
     message_id: messageId,
@@ -55,16 +94,17 @@ export async function markReadWithTyping(messageId: string) {
 /** Медиа файлды (үн билдирүү ж.б.) жүктөп алат. */
 export async function downloadMedia(mediaId: string): Promise<{ data: Uint8Array; mime: string }> {
   const meta = await graph(mediaId, undefined, "GET");
+  const { token } = await getWaConfig();
   const res = await fetch(meta.url, {
-    headers: { Authorization: `Bearer ${process.env.WA_ACCESS_TOKEN}` },
+    headers: { Authorization: `Bearer ${token}` },
   });
   if (!res.ok) throw new Error(`media download ${res.status}`);
   return { data: new Uint8Array(await res.arrayBuffer()), mime: meta.mime_type ?? "audio/ogg" };
 }
 
 /** Meta webhookтун X-Hub-Signature-256 колун текшерет. */
-export function verifySignature(rawBody: string, header: string | null): boolean {
-  const secret = process.env.WA_APP_SECRET;
+export async function verifySignature(rawBody: string, header: string | null): Promise<boolean> {
+  const secret = (await getWaConfig()).appSecret;
   if (!secret) return true; // App Secret коюлганга чейин текшерилбейт
   if (!header?.startsWith("sha256=")) return false;
   const expected = crypto.createHmac("sha256", secret).update(rawBody).digest("hex");

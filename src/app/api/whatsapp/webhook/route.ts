@@ -16,7 +16,7 @@ export async function GET(req: NextRequest) {
 /** Кардарлардын билдирүүлөрү ушул жерге келет. */
 export async function POST(req: NextRequest) {
   const raw = await req.text();
-  if (!verifySignature(raw, req.headers.get("x-hub-signature-256"))) {
+  if (!(await verifySignature(raw, req.headers.get("x-hub-signature-256")))) {
     return new Response("Bad signature", { status: 401 });
   }
   let payload: unknown;

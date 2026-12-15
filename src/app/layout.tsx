@@ -12,6 +12,7 @@ const nav = [
   { href: "/test", label: "🧪 Тест-чат" },
   { href: "/stats", label: "📊 Аналитика" },
   { href: "/settings", label: "⚙️ Билим базасы" },
+  { href: "/connect", label: "🔌 WhatsApp туташтыруу" },
 ];
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -31,7 +32,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             ))}
           </nav>
           <div className="mt-auto p-4 text-xs text-emerald-300">
-            {process.env.WA_ACCESS_TOKEN ? "🟢 WhatsApp туташкан" : "🟡 Тест режим (WhatsApp туташа элек)"}
+            Panurtex · AI-менеджер
           </div>
         </aside>
         <main className="flex-1 min-w-0 h-full overflow-hidden">{children}</main>
