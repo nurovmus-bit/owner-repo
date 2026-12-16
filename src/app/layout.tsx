@@ -13,6 +13,7 @@ const nav = [
   { href: "/stats", label: "📊 Аналитика" },
   { href: "/settings", label: "⚙️ Билим базасы" },
   { href: "/connect", label: "🔌 WhatsApp туташтыруу" },
+  { href: "/connect/onboard", label: "📱 Чыныгы номер" },
 ];
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
