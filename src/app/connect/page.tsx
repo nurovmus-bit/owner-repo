@@ -76,10 +76,10 @@ export default async function Connect({ searchParams }: PageProps<"/connect">) {
         <h2 className="font-semibold mb-3">2. Meta&apos;дан алынган маалымат</h2>
         <form action={saveWaSettings} className="grid gap-3">
           <label className="text-sm">Phone number ID
-            <input name="phone_number_id" defaultValue={cfg.phoneNumberId} required className="mt-1 w-full border rounded-lg px-3 py-2" />
+            <input name="phone_number_id" defaultValue={cfg.phoneNumberId} required inputMode="numeric" autoComplete="off" placeholder="мисалы 1567861599734603" className="mt-1 w-full border rounded-lg px-3 py-2" />
           </label>
           <label className="text-sm">WhatsApp Business Account ID (WABA ID)
-            <input name="waba_id" defaultValue={cfg.wabaId} className="mt-1 w-full border rounded-lg px-3 py-2" />
+            <input name="waba_id" defaultValue={cfg.wabaId} inputMode="numeric" autoComplete="off" placeholder="бош калтырса болот" className="mt-1 w-full border rounded-lg px-3 py-2" />
           </label>
           <label className="text-sm">Access token {cfg.token && <span className="text-emerald-700">(сакталган ✓ — алмаштыруу үчүн гана жазыңыз)</span>}
             <input name="access_token" type="password" autoComplete="off" className="mt-1 w-full border rounded-lg px-3 py-2" />
