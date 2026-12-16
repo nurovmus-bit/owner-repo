@@ -1,10 +1,10 @@
 import { sql, getHistory, type Contact } from "@/lib/db";
+import { TEST_WA } from "@/lib/whatsapp";
 import Bubbles from "@/components/Bubbles";
 import TestForm from "./TestForm";
 import { resetTest } from "./reset";
 
 export const dynamic = "force-dynamic";
-const TEST_WA = "996700000001";
 const TEST_NAME = "Тест кардар";
 
 export default async function TestChat() {

@@ -51,8 +51,11 @@ export async function graph(path: string, body?: unknown, method = "POST") {
 }
 
 /** Кардарга текст жөнөтөт. WhatsApp message id кайтарат. */
+/** Админкадагы «Тест-чат» кардарынын номери — ага WhatsApp аркылуу эч нерсе жөнөтүлбөйт. */
+export const TEST_WA = "996700000001";
+
 export async function sendText(to: string, text: string): Promise<string> {
-  if (!(await isLive())) {
+  if (to === TEST_WA || !(await isLive())) {
     console.log(`[WA тест режим] → ${to}: ${text}`);
     return `test_${crypto.randomUUID()}`;
   }
