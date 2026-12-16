@@ -10,6 +10,13 @@ const back = (msg: string) => redirect(`/connect?msg=${encodeURIComponent(msg)}`
 /** Meta'дан алынган маалыматты сактайт. Бош калтырылган сырдуу талаалар өзгөрбөйт. */
 export async function saveWaSettings(formData: FormData) {
   const val = (k: string) => String(formData.get(k) ?? "").trim();
+  // Phone number ID жана WABA ID — узун сандар (15–17 цифра), телефон номери эмес
+  for (const [k, label] of [["phone_number_id", "Phone number ID"], ["waba_id", "WABA ID"]] as const) {
+    const v = val(k);
+    if (v && !/^\d{10,20}$/.test(v)) {
+      back(`⚠ ${label} туура эмес: «${v}». Бул телефон номери эмес, Meta'дагы узун сан ID (мисалы 1567861599734603).`);
+    }
+  }
   await setSetting("wa_phone_number_id", val("phone_number_id"));
   await setSetting("wa_waba_id", val("waba_id"));
   if (val("access_token")) await setSetting("wa_access_token", val("access_token"));
