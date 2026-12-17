@@ -85,7 +85,20 @@ export async function finishOnboarding(input: {
     await setSetting("wa_prev_access_token", old.token);
     await setSetting("wa_prev_phone_number_id", old.phoneNumberId);
     await setSetting("wa_prev_waba_id", old.wabaId);
-    await setSetting("wa_access_token", token);
+    // Туруктуу (системалык колдонуучунун) токени жаңы номерге жетсе — ошону калтырабыз,
+    // анткени Embedded Signup токени 60 күндө бүтүшү мүмкүн.
+    let useToken = token;
+    if (old.token) {
+      const r = await fetch(`${GRAPH}/${phoneNumberId}?fields=id`, { headers: { Authorization: `Bearer ${old.token}` } });
+      if (r.ok) {
+        useToken = old.token;
+        log.push("✅ Туруктуу токен жаңы номерге да жетет — ошол колдонулат.");
+      } else {
+        log.push("⚠ Жаңы токен колдонулат (60 күн). Кийин системалык колдонуучуга WABA'ны кошуп, туруктуу токенге которобуз.");
+      }
+    }
+    await setSetting("wa_es_token", token);
+    await setSetting("wa_access_token", useToken);
     await setSetting("wa_phone_number_id", phoneNumberId);
     await setSetting("wa_waba_id", wabaId);
     resetWaConfigCache();
