@@ -1,4 +1,6 @@
-import { sql, upsertContact, saveMessage } from "./db";
+import { sql, upsertContact, saveMessage, getSetting } from "./db";
+import { notifyManagers, escapeHtml, adminUrl } from "./telegram";
+import { TEST_WA } from "./whatsapp";
 import { markReadWithTyping, type InboundEvent } from "./whatsapp";
 import { replyWithAI, transcribeVoice } from "./ai";
 
@@ -42,6 +44,7 @@ export async function handleEvents(events: InboundEvent[]) {
         contactId: c.id, direction: "in", sender: "customer", type: e.type, body, waMessageId: e.messageId,
       });
       if (!saved) continue; // дубликат webhook
+      await notifyIfFirst(c.id, c.wa_id, c.name ?? e.name ?? null, body);
       await markReadWithTyping(e.messageId);
       if (c.ai_enabled) toReply.add(c.id);
     } catch (err) {
@@ -56,5 +59,18 @@ export async function handleEvents(events: InboundEvent[]) {
     [...toReply].map((id) =>
       replyWithAI(id).catch((err) => console.error(`AI жооп катасы (contact ${id}):`, err)),
     ),
+  );
+}
+
+/** Жаңы кардардын биринчи билдирүүсү келгенде менеджерге Telegram'дан кабар берет. */
+async function notifyIfFirst(contactId: number, waId: string, name: string | null, body: string) {
+  if (waId === TEST_WA) return;
+  if ((await getSetting("tg_notify_new", "true")) !== "true") return;
+  const [{ n }] = await sql<{ n: number }[]>`
+    SELECT count(*)::int AS n FROM messages WHERE contact_id = ${contactId} AND direction = 'in'`;
+  if (n !== 1) return;
+  await notifyManagers(
+    `🆕 <b>Жаңы кардар</b>\n👤 ${escapeHtml(name ?? "аты белгисиз")} · +${waId}\n💬 ${escapeHtml(body.slice(0, 300))}\n\n` +
+      `<a href="${adminUrl(`/c/${contactId}`)}">Админкада ачуу</a>`,
   );
 }

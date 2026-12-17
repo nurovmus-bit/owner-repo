@@ -1,8 +1,9 @@
 import { generateText, tool, isStepCount, transcribe } from "ai";
 import { z } from "zod";
 import { sql, getHistory, getSetting, saveMessage, type Contact } from "./db";
-import { sendText, downloadMedia } from "./whatsapp";
+import { sendText, downloadMedia, TEST_WA } from "./whatsapp";
 import { DEFAULT_KNOWLEDGE, resolveKnowledge } from "./default-knowledge";
+import { notifyManagers, escapeHtml, adminUrl } from "./telegram";
 
 export const AI_MODEL = process.env.AI_MODEL ?? "anthropic/claude-sonnet-5.5";
 const STT_MODEL = process.env.STT_MODEL ?? "openai/gpt-4o-transcribe";
@@ -106,6 +107,14 @@ export async function replyWithAI(contactId: number): Promise<string | null> {
           await sql`UPDATE contacts SET status = 'handoff', ai_enabled = false, handoff_reason = ${reason}
                     WHERE id = ${contactId}`;
           await saveMessage({ contactId, direction: "out", sender: "system", body: `Менеджерге өткөрүлдү: ${reason}` });
+          const [fresh] = await sql<Contact[]>`SELECT * FROM contacts WHERE id = ${contactId}`;
+          const need = fresh?.need ? `\n📝 ${escapeHtml(fresh.need)}` : "";
+          await notifyManagers(
+            `🙋 <b>Кардар менеджерди күтүүдө</b>${contact.wa_id === TEST_WA ? " (🧪 тест)" : ""}\n` +
+              `👤 ${escapeHtml(contact.name ?? "аты белгисиз")} · +${contact.wa_id}\n` +
+              `❓ ${escapeHtml(reason)}${need}\n\n` +
+              `<a href="https://wa.me/${contact.wa_id}">WhatsApp'та ачуу</a> · <a href="${adminUrl(`/c/${contactId}`)}">Админкада</a>`,
+          );
           return { ok: true, note: "Кардарга менеджер жакында жазаарын кыскача айт." };
         },
       }),
