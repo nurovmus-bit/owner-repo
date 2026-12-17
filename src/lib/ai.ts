@@ -2,12 +2,16 @@ import { generateText, tool, isStepCount, transcribe } from "ai";
 import { z } from "zod";
 import { sql, getHistory, getSetting, saveMessage, type Contact } from "./db";
 import { sendText, downloadMedia } from "./whatsapp";
-import { DEFAULT_KNOWLEDGE } from "./default-knowledge";
+import { DEFAULT_KNOWLEDGE, resolveKnowledge } from "./default-knowledge";
 
 export const AI_MODEL = process.env.AI_MODEL ?? "anthropic/claude-sonnet-5.5";
 const STT_MODEL = process.env.STT_MODEL ?? "openai/gpt-4o-transcribe";
 
 export { DEFAULT_KNOWLEDGE };
+
+export async function getKnowledge(): Promise<string> {
+  return resolveKnowledge(await getSetting("knowledge", ""));
+}
 
 function buildInstructions(knowledge: string, contact: Contact) {
   return `Сен ${process.env.BUSINESS_NAME ?? "Panurtex"} компаниясынын WhatsApp'тагы сатуу менеджерисиң.
@@ -33,6 +37,8 @@ function buildInstructions(knowledge: string, contact: Contact) {
   "менеджер тактап берет" де.
 - Сен AI экениңди жашырба, эгер түз сурашса.
 
+БҮГҮН (Бишкек убактысы): ${new Date().toLocaleString("ru-RU", { timeZone: "Asia/Bishkek", weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}.
+
 КАРДАР: ${contact.name ?? "белгисиз"}, номер ${contact.wa_id}.
 Мурунку белгилер: ${contact.need ?? "азырынча жок"}.
 
@@ -57,7 +63,7 @@ export async function replyWithAI(contactId: number): Promise<string | null> {
   if (!contact || !contact.ai_enabled) return null;
   if ((await getSetting("bot_enabled", "true")) !== "true") return null;
 
-  const knowledge = await getSetting("knowledge", DEFAULT_KNOWLEDGE);
+  const knowledge = await getKnowledge();
   const history = await getHistory(contactId, 30);
   if (history.at(-1)?.direction !== "in") return null; // акыркысы кардардан эмес — жооп берүү керек эмес
 

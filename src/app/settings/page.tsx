@@ -1,11 +1,11 @@
 import { getSetting } from "@/lib/db";
-import { DEFAULT_KNOWLEDGE, AI_MODEL } from "@/lib/ai";
+import { getKnowledge, AI_MODEL } from "@/lib/ai";
 import { saveKnowledge } from "@/app/actions";
 
 export const dynamic = "force-dynamic";
 
 export default async function Settings() {
-  const knowledge = await getSetting("knowledge", DEFAULT_KNOWLEDGE);
+  const knowledge = await getKnowledge();
   const enabled = (await getSetting("bot_enabled", "true")) === "true";
   return (
     <div className="h-full overflow-y-auto p-8 max-w-4xl">
