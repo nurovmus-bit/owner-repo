@@ -1,0 +1,86 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { getWaConfig, graph } from "@/lib/whatsapp";
+
+const back = (msg: string) => redirect(`/templates?msg=${encodeURIComponent(msg)}`);
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** WhatsApp Business Management API аркылуу жаңы шаблон түзөт (POST /{waba_id}/message_templates). */
+export async function createTemplate(formData: FormData) {
+  const { wabaId, token } = await getWaConfig();
+  if (!token || !wabaId) back("⚠ WhatsApp is not connected (token / WABA ID missing). See «WhatsApp туташтыруу».");
+
+  const name = String(formData.get("name") ?? "").trim().toLowerCase();
+  const category = String(formData.get("category") ?? "UTILITY");
+  const language = String(formData.get("language") ?? "ru");
+  const body = String(formData.get("body") ?? "").trim();
+  const examples = String(formData.get("examples") ?? "")
+    .split("|")
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  if (!/^[a-z0-9_]{1,512}$/.test(name)) back("⚠ Name: only lowercase latin letters, digits and _ (e.g. order_ready)");
+  if (!body) back("⚠ Body text is required");
+  const vars = body.match(/\{\{\d+\}\}/g) ?? [];
+  if (vars.length && examples.length < new Set(vars).size)
+    back(`⚠ The body has ${new Set(vars).size} variable(s) — give an example value for each, separated by |`);
+
+  const payload = {
+    name,
+    category,
+    language,
+    components: [
+      {
+        type: "BODY",
+        text: body,
+        ...(vars.length ? { example: { body_text: [examples] } } : {}),
+      },
+    ],
+  };
+
+  let msg = "";
+  try {
+    const res = await graph(`${wabaId}/message_templates`, payload);
+    msg = `✅ Template created.\n\nPOST /${wabaId}/message_templates\n${JSON.stringify(payload, null, 2)}\n\nAPI response:\n${JSON.stringify(res, null, 2)}`;
+  } catch (e) {
+    msg = `⚠ Meta API error:\n${errText(e)}`;
+  }
+  revalidatePath("/templates");
+  back(msg);
+}
+
+/** Бекитилген шаблонду номерге жөнөтөт (POST /{phone_number_id}/messages, type=template). */
+export async function sendTemplateTo(formData: FormData) {
+  const { phoneNumberId, token } = await getWaConfig();
+  if (!token || !phoneNumberId) back("⚠ WhatsApp is not connected");
+  const to = String(formData.get("to") ?? "").replace(/\D/g, "");
+  const [name, language] = String(formData.get("template") ?? "").split("|");
+  const params = String(formData.get("params") ?? "")
+    .split("|")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (!to || !name) back("⚠ Choose a template and enter the phone number");
+
+  const payload = {
+    messaging_product: "whatsapp",
+    to,
+    type: "template",
+    template: {
+      name,
+      language: { code: language },
+      ...(params.length
+        ? { components: [{ type: "body", parameters: params.map((text) => ({ type: "text", text })) }] }
+        : {}),
+    },
+  };
+  let msg = "";
+  try {
+    const res = await graph(`${phoneNumberId}/messages`, payload);
+    msg = `✅ Template message sent.\n\nAPI response:\n${JSON.stringify(res, null, 2)}`;
+  } catch (e) {
+    msg = `⚠ Meta API error:\n${errText(e)}`;
+  }
+  back(msg);
+}

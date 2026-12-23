@@ -13,6 +13,7 @@ const nav = [
   { href: "/stats", label: "📊 Аналитика" },
   { href: "/settings", label: "⚙️ Билим базасы" },
   { href: "/notify", label: "🔔 Эскертмелер" },
+  { href: "/templates", label: "📋 Шаблондор" },
   { href: "/connect", label: "🔌 WhatsApp туташтыруу" },
   { href: "/connect/onboard", label: "📱 Чыныгы номер" },
 ];
