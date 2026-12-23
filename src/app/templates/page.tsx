@@ -43,7 +43,7 @@ export default async function Templates({ searchParams }: { searchParams: Promis
           <div>❌ WhatsApp is not connected</div>
         ) : !wabaId ? (
           <form action={findWabaId} className="space-y-2">
-            <div>⚠ WABA ID is not saved yet.</div>
+            <div>⚠ WABA ID is not saved yet. Easiest way: send any WhatsApp message to the bot&apos;s number, then refresh this page — the ID is taken from the incoming webhook.</div>
             <button className={btn}>🔍 Find WABA ID automatically</button>
           </form>
         ) : loadError ? (

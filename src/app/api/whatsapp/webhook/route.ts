@@ -1,5 +1,6 @@
 import { after, type NextRequest } from "next/server";
-import { parseWebhook, verifySignature } from "@/lib/whatsapp";
+import { getWaConfig, parseWebhook, resetWaConfigCache, verifySignature } from "@/lib/whatsapp";
+import { setSetting } from "@/lib/db";
 import { handleEvents } from "@/lib/inbound";
 
 export const maxDuration = 120;
@@ -26,6 +27,22 @@ export async function POST(req: NextRequest) {
     return new Response("Bad JSON", { status: 400 });
   }
   const events = parseWebhook(payload);
+  // WABA ID сакталбаган болсо — webhook'тун entry.id'синен алабыз (WhatsApp'та бул WABA ID)
+  after(async () => {
+    try {
+      const p = payload as { object?: string; entry?: { id?: string; changes?: { value?: { metadata?: { phone_number_id?: string } } }[] }[] };
+      if (p.object !== "whatsapp_business_account") return;
+      const cfg = await getWaConfig();
+      if (cfg.wabaId) return;
+      const e = p.entry?.find((x) => x.changes?.some((c) => c.value?.metadata?.phone_number_id === cfg.phoneNumberId));
+      if (e?.id && /^\d{10,20}$/.test(e.id)) {
+        await setSetting("wa_waba_id", e.id);
+        resetWaConfigCache();
+      }
+    } catch (err) {
+      console.warn("waba id capture:", err);
+    }
+  });
   // Meta'га дароо 200 кайтарабыз, иштетүү фондо жүрөт
   after(() => handleEvents(events));
   return Response.json({ ok: true, events: events.length });
