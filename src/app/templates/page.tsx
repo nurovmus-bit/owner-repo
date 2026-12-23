@@ -1,5 +1,5 @@
 import { getWaConfig, graph } from "@/lib/whatsapp";
-import { createTemplate, sendTemplateTo } from "./actions";
+import { createTemplate, findWabaId, sendTemplateTo } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -39,8 +39,13 @@ export default async function Templates({ searchParams }: { searchParams: Promis
 
       <section className="bg-white rounded-2xl p-6 shadow-sm space-y-3 text-sm">
         <h2 className="font-semibold text-base">Templates in this WhatsApp Business Account ({templates.length})</h2>
-        {!token || !wabaId ? (
+        {!token ? (
           <div>❌ WhatsApp is not connected</div>
+        ) : !wabaId ? (
+          <form action={findWabaId} className="space-y-2">
+            <div>⚠ WABA ID is not saved yet.</div>
+            <button className={btn}>🔍 Find WABA ID automatically</button>
+          </form>
         ) : loadError ? (
           <div className="text-red-700 break-all">⚠ {loadError}</div>
         ) : (
