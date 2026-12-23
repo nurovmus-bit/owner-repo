@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-/** Админ панелин жөнөкөй сырсөз менен коргоо (ADMIN_PASSWORD). WhatsApp webhook ачык калат. */
+/** Админ панелин жөнөкөй сырсөз менен коргоо (ADMIN_PASSWORD). WhatsApp webhook жана юридикалык барактар ачык калат. */
 export function proxy(req: NextRequest) {
   const password = process.env.ADMIN_PASSWORD;
   if (!password) {
@@ -20,5 +20,5 @@ export function proxy(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!api/whatsapp/webhook|api/health|_next/static|_next/image|favicon.ico).*)"],
+  matcher: ["/((?!api/whatsapp/webhook|api/health|privacy|terms|data-deletion|_next/static|_next/image|favicon.ico).*)"],
 };
