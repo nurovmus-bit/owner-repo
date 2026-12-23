@@ -13,7 +13,9 @@ export async function createTemplate(formData: FormData) {
   const { wabaId, token } = await getWaConfig();
   if (!token || !wabaId) back("⚠ WhatsApp is not connected (token / WABA ID missing). See «WhatsApp туташтыруу».");
 
-  const name = String(formData.get("name") ?? "").trim().toLowerCase();
+  const rawName = String(formData.get("name") ?? "");
+  // Пробел/дефис → _, көзгө көрүнбөгөн символдор алынып ташталат
+  const name = rawName.normalize("NFKC").trim().toLowerCase().replace(/[\s-]+/g, "_").replace(/[\u200b-\u200f\ufeff]/g, "");
   const category = String(formData.get("category") ?? "UTILITY");
   const language = String(formData.get("language") ?? "ru");
   const body = String(formData.get("body") ?? "").trim();
@@ -22,7 +24,7 @@ export async function createTemplate(formData: FormData) {
     .map((s) => s.trim())
     .filter(Boolean);
 
-  if (!/^[a-z0-9_]{1,512}$/.test(name)) back("⚠ Name: only lowercase latin letters, digits and _ (e.g. order_ready)");
+  if (!/^[a-z0-9_]{1,512}$/.test(name)) back(`⚠ Name: only lowercase latin letters, digits and _ (e.g. order_ready). You entered: «${rawName}» — check the keyboard layout (ENG).`);
   if (!body) back("⚠ Body text is required");
   const vars = body.match(/\{\{\d+\}\}/g) ?? [];
   if (vars.length && examples.length < new Set(vars).size)

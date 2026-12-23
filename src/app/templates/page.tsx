@@ -72,7 +72,7 @@ export default async function Templates({ searchParams }: { searchParams: Promis
         <h2 className="font-semibold text-base">➕ Create a new template</h2>
         <form action={createTemplate} className="grid grid-cols-3 gap-3">
           <label className="col-span-3">Name (lowercase, _)
-            <input name="name" required placeholder="order_ready" className={input} />
+            <input name="name" required defaultValue={`order_ready_v${templates.length + 1}`} className={input} />
           </label>
           <label>Category
             <select name="category" className={input} defaultValue="UTILITY">
