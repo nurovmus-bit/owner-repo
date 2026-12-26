@@ -112,6 +112,7 @@ export async function replyWithAI(contactId: number): Promise<string | null> {
   if (known && (await isPersonalMessage(history, savedName))) {
     const lastIn = history.filter((m) => m.direction === "in").at(-1)?.body ?? "";
     const reply = await markPersonal(contact, contactId, "Жеке билдирүү (алдын ала текшерүү)", savedName, personalPhone, lastIn);
+    if (!reply) return null;
     const waId = await sendText(contact.wa_id, reply);
     await saveMessage({ contactId, direction: "out", sender: "ai", body: reply, waMessageId: waId, status: "sent" });
     return reply;
@@ -176,7 +177,7 @@ export async function replyWithAI(contactId: number): Promise<string | null> {
         execute: async ({ reason }) => {
           handedOff = true;
           const lastIn = history.filter((m) => m.direction === "in").at(-1)?.body ?? "";
-          personalText = await markPersonal(contact, contactId, reason, savedName, personalPhone, lastIn);
+          personalText = (await markPersonal(contact, contactId, reason, savedName, personalPhone, lastIn)) ?? "";
           return { ok: true, note: "Кардарга даяр текст автоматтык жөнөтүлөт — сен эч нерсе жазба." };
         },
       }),
@@ -208,14 +209,6 @@ export async function replyWithAI(contactId: number): Promise<string | null> {
 
   const waId = await sendText(contact.wa_id, text);
   await saveMessage({ contactId, direction: "out", sender: "ai", body: text, waMessageId: waId, status: "sent" });
-  if (known && aiReplies === 0 && !handedOff) {
-    const last = history.filter((m) => m.direction === "in").at(-1)?.body ?? "";
-    await notifyManagers(
-      `👋 <b>Тааныш кардар жазды</b> — бот маалымат чогултуп жатат, бошогондо жазыңыз\n` +
-        `👤 ${escapeHtml(contact.name ?? "аты белгисиз")} · +${contact.wa_id}\n💬 ${escapeHtml(last.slice(0, 300))}\n\n` +
-        `<a href="https://wa.me/${contact.wa_id}">WhatsApp'та ачуу</a> · <a href="${adminUrl(`/c/${contactId}`)}">Админкада</a>`,
-    );
-  }
   if (isLastReply && !handedOff) {
     await handoff(contact, contactId, `Бот ${maxReplies} жолу жооп берди — андан ары менеджер улантсын`);
     return text;
@@ -255,7 +248,11 @@ function messages_(history: Hist) {
 async function markPersonal(
   contact: Contact, contactId: number, reason: string, savedName: string | null, personalPhone: string, lastIn: string,
 ) {
-  await sql`UPDATE contacts SET status = 'personal', ai_enabled = false, handoff_reason = ${reason} WHERE id = ${contactId}`;
+  // Бир эле учурда эки билдирүү иштетилсе — кабар жана жооп бир гана жолу кетсин
+  const updated = await sql<{ id: number }[]>`
+    UPDATE contacts SET status = 'personal', ai_enabled = false, handoff_reason = ${reason}
+    WHERE id = ${contactId} AND status <> 'personal' RETURNING id`;
+  if (updated.length === 0) return null;
   await saveMessage({ contactId, direction: "out", sender: "system", body: `Жеке байланыш деп белгиленди: ${reason}` });
   await notifyManagers(
     `👤 <b>Жеке билдирүү</b> (бизнес эмес)${personalPhone ? " — жеке номериңиз берилди" : ""}\n` +
@@ -282,6 +279,7 @@ export async function checkPersonalWhileOff(contactId: number): Promise<void> {
   const lastIn = history.filter((m) => m.direction === "in").at(-1)?.body ?? "";
   const personalPhone = (await getSetting("personal_phone")) || process.env.PERSONAL_PHONE || "";
   const reply = await markPersonal(contact, contactId, "Бот өчүк кезде жеке билдирүү келди", savedName, personalPhone, lastIn);
+  if (!reply) return;
   const waId = await sendText(contact.wa_id, reply);
   await saveMessage({ contactId, direction: "out", sender: "ai", body: reply, waMessageId: waId, status: "sent" });
 }
@@ -294,8 +292,10 @@ async function isPersonalMessage(history: Hist, savedName: string | null): Promi
 ата-энеси, туугандары, достору да жазат. "[Менеджер жазган]" — ээсинин өзү жазган билдирүүлөрү.
 ${savedName ? `Жазган киши телефондо "${savedName}" деп сакталган.` : ""}
 Кардардын АКЫРКЫ билдирүүсү(лөрү) ээсине ЖЕКЕ кайрылуубу?
-PERSONAL деп эсепте, эгер: эркелетүү сөздөр ("жаным", "күнүм", "алтыным", "кымбаттуум", "сагындым", "сүйөм"); үй-бүлөлүк кайрылуу
-("ата", "апа", "аке", "байке", "эже" деп ээсине кайрылып жатат); жеке суроолор ("жумуш бүттүбү", "качан келесиң", "үйгө келесиңби",
+МААНИЛҮҮ: "ака", "аке", "байке", "эже", "агай", "ассалому алейкум", "уалейкум ассалам" — кардарлар да урматтап ушинтип кайрылат,
+бул ЖЕКЕ белгиси ЭМЕС. Жөн эле салам, "таак", "ок", эмодзи, ":)" — BUSINESS (шектүү).
+PERSONAL деп эсепте, эгер: эркелетүү сөздөр ("жаным", "күнүм", "алтыным", "кымбаттуум", "сагындым", "сүйөм"); ээсине "ата", "апа",
+"папа", "мама" деп кайрылуу же телефондо сакталган аты жакын тууганды билдирсе ("Апа", "Атам", "Аялым", "Уулум"); жеке суроолор ("жумуш бүттүбү", "качан келесиң", "үйгө келесиңби",
 "мени алып кет", "мектептен чыктым", "тамак ичтиңби", "кайдасың"); той, үй-бүлө жаңылыктары; товар/заказ тууралуу эч нерсе жок.
 Мурунку чатта ээси менен жеке сүйлөшүүлөр (үн, сүрөт, жеке темалар) болсо — бул да жеке экенин көрсөтөт.
 BUSINESS деп эсепте, эгер: товар, баа, заказ, басма, флаг, футболка ж.б. тууралуу сураса, же жөн эле "салам"/"кандайсыз" (шектүү).
@@ -317,7 +317,7 @@ ${savedName ? `Бул киши телефондо "${savedName}" деп сакт
   жана кардар заказ тууралуу сурабаса — personal_contact чакыр (кардарга текстти система өзү жөнөтөт).
 - Мурда заказ тууралуу сүйлөшкөн болсо да, АКЫРКЫ билдирүү ээсине үй-бүлөлүк/жеке кайрылуу болсо ("Ата келесиңби",
   "Апа, мени алып кет", "мен мектептен чыктым", "үйгө качан келесиң") — бул жеке: personal_contact чакыр.
-- Шектүү болсо (жөн эле "салам", "кандайсыз") — жеке деп эсептебе, кадимки кардардай жооп бер.
+- Шектүү болсо (жөн эле "салам", "кандайсыз", "ассалому алейкум ака", "таак ака") — жеке деп эсептебе: "ака", "байке", "эже" деп кардарлар да кайрылат. Кадимки кардардай жооп бер.
 - Тааныш киши заказ же кызмат тууралуу сураса — бул кардар, кадимкидей иште.`;
 }
 

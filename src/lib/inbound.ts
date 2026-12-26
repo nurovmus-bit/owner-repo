@@ -82,7 +82,7 @@ export async function handleEvents(events: InboundEvent[]) {
 /** Жаңы кардардын биринчи билдирүүсү келгенде менеджерге Telegram'дан кабар берет. */
 async function notifyIfFirst(contactId: number, waId: string, name: string | null, body: string) {
   if (waId === TEST_WA) return;
-  if ((await getSetting("tg_notify_new", "true")) !== "true") return;
+  if ((await getSetting("tg_notify_new", "false")) !== "true") return;
   const [{ n }] = await sql<{ n: number }[]>`
     SELECT count(*)::int AS n FROM messages WHERE contact_id = ${contactId} AND direction = 'in'`;
   if (n !== 1) return;
