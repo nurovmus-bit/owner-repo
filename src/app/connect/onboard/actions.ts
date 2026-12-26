@@ -31,7 +31,6 @@ export async function finishOnboarding(input: {
   wabaId?: string;
   phoneNumberId?: string;
   raw?: string;
-  redirectUri?: string;
 }): Promise<OnboardResult> {
   const log: string[] = [];
   try {
@@ -43,7 +42,7 @@ export async function finishOnboarding(input: {
     if (!appId || !appSecret) return { ok: false, log: ["App ID же App secret сакталган эмес."] };
 
     // 1) code → бизнес токени (мөөнөтү бүтпөйт)
-    const url = `${GRAPH}/oauth/access_token?client_id=${appId}&client_secret=${encodeURIComponent(appSecret)}&code=${encodeURIComponent(input.code)}${input.redirectUri ? `&redirect_uri=${encodeURIComponent(input.redirectUri)}` : ""}`;
+    const url = `${GRAPH}/oauth/access_token?client_id=${appId}&client_secret=${encodeURIComponent(appSecret)}&code=${encodeURIComponent(input.code)}`;
     const res = await fetch(url);
     const json = await res.json().catch(() => ({}));
     if (!res.ok || !json.access_token) {
