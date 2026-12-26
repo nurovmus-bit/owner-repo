@@ -2,7 +2,7 @@ import { headers } from "next/headers";
 import { getSetting } from "@/lib/db";
 import { getWaConfig } from "@/lib/whatsapp";
 import Onboard from "./Onboard";
-import { restorePrevious, saveEsConfig } from "./actions";
+import { fixSubscription, restorePrevious, saveEsConfig } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +12,7 @@ export default async function OnboardPage({ searchParams }: { searchParams: Prom
   const appId = (await getSetting("wa_app_id")) || "2031434847525949";
   const configId = await getSetting("wa_es_config_id");
   const hasPrev = Boolean(await getSetting("wa_prev_phone_number_id"));
+  const hasEsToken = Boolean(await getSetting("wa_es_token"));
   const { appSecret } = await getWaConfig();
 
   return (
@@ -52,6 +53,11 @@ export default async function OnboardPage({ searchParams }: { searchParams: Prom
             </p>
             <Onboard appId={appId} configId={configId} />
           </>
+        )}
+        {hasEsToken && (
+          <form action={fixSubscription}>
+            <button className="rounded-xl bg-emerald-600 text-white px-5 py-2 text-sm">🔗 Webhook жазылуусун бүтүрүү</button>
+          </form>
         )}
         {hasPrev && (
           <form action={restorePrevious}>

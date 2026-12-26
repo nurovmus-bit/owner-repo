@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getSetting, setSetting } from "@/lib/db";
-import { getWaConfig, graph, resetWaConfigCache } from "@/lib/whatsapp";
+import { getWaConfig, resetWaConfigCache } from "@/lib/whatsapp";
 
 const GRAPH = `https://graph.facebook.com/${process.env.WA_GRAPH_VERSION ?? "v24.0"}`;
 const back = (msg: string) => redirect(`/connect/onboard?msg=${encodeURIComponent(msg)}`);
@@ -85,18 +85,9 @@ export async function finishOnboarding(input: {
     await setSetting("wa_prev_access_token", old.token);
     await setSetting("wa_prev_phone_number_id", old.phoneNumberId);
     await setSetting("wa_prev_waba_id", old.wabaId);
-    // Туруктуу (системалык колдонуучунун) токени жаңы номерге жетсе — ошону калтырабыз,
-    // анткени Embedded Signup токени 60 күндө бүтүшү мүмкүн.
-    let useToken = token;
-    if (old.token) {
-      const r = await fetch(`${GRAPH}/${phoneNumberId}?fields=id`, { headers: { Authorization: `Bearer ${old.token}` } });
-      if (r.ok) {
-        useToken = old.token;
-        log.push("✅ Туруктуу токен жаңы номерге да жетет — ошол колдонулат.");
-      } else {
-        log.push("⚠ Жаңы токен колдонулат (60 күн). Кийин системалык колдонуучуга WABA'ны кошуп, туруктуу токенге которобуз.");
-      }
-    }
+    // Embedded Signup берген бизнес токени ушул WABA'ны башкара алат (эски тест токени — жок),
+    // ошондуктан дайыма ушул токен колдонулат.
+    const useToken = token;
     await setSetting("wa_es_token", token);
     await setSetting("wa_access_token", useToken);
     await setSetting("wa_phone_number_id", phoneNumberId);
@@ -105,7 +96,7 @@ export async function finishOnboarding(input: {
     log.push("✅ Бот эми ушул номерде иштейт.");
 
     // 4) Колдонмону WABA'га жазуу — ансыз webhook'тор келбейт
-    await graph(`${wabaId}/subscribed_apps`);
+    await g(`${wabaId}/subscribed_apps`, "POST");
     log.push("✅ Колдонмо WABA'га жазылды (билдирүүлөр ботко келет).");
 
     revalidatePath("/connect");
@@ -114,6 +105,26 @@ export async function finishOnboarding(input: {
     log.push(`❌ ${e instanceof Error ? e.message : String(e)}`);
     return { ok: false, log };
   }
+}
+
+/**
+ * Туташуудан кийин webhook жазылбай калса: Embedded Signup токенин негизги токен кылып,
+ * колдонмону WABA'га кайра жазат. Meta терезесин кайра өтүүнүн кереги жок.
+ */
+export async function fixSubscription() {
+  const esToken = await getSetting("wa_es_token");
+  const wabaId = await getSetting("wa_waba_id");
+  if (!esToken || !wabaId) back("⚠ Embedded Signup токени же WABA ID жок — көк баскыч аркылуу кайра туташтырыңыз.");
+  const r = await fetch(`${GRAPH}/${wabaId}/subscribed_apps`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${esToken}` },
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) back(`❌ subscribed_apps: ${r.status} ${JSON.stringify(j).slice(0, 400)}`);
+  await setSetting("wa_access_token", esToken);
+  resetWaConfigCache();
+  revalidatePath("/connect");
+  back("✅ Колдонмо WABA'га жазылды, бот жаңы токен менен иштейт. Эми башка телефондон жазып сынап көрүңүз.");
 }
 
 /** Мурунку (тест) номерге кайтуу. */
