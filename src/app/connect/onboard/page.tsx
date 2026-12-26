@@ -6,6 +6,18 @@ import { restorePrevious, saveEsConfig } from "./actions";
 
 export const dynamic = "force-dynamic";
 
+function dialogUrl(appId: string, configId: string, redirectUri: string) {
+  const q = new URLSearchParams({
+    client_id: appId,
+    config_id: configId,
+    response_type: "code",
+    override_default_response_type: "true",
+    redirect_uri: redirectUri,
+    extras: JSON.stringify({ setup: {}, featureType: "whatsapp_business_app_onboarding", sessionInfoVersion: "3" }),
+  });
+  return `https://www.facebook.com/${process.env.WA_GRAPH_VERSION ?? "v24.0"}/dialog/oauth?${q}`;
+}
+
 export default async function OnboardPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const msg = (await searchParams).msg;
   const host = (await headers()).get("host");
@@ -51,6 +63,19 @@ export default async function OnboardPage({ searchParams }: { searchParams: Prom
               WhatsApp Business&apos;те QR-код сканерленет. Тарыхты бөлүшүү сурашса — «Бөлүшүү».
             </p>
             <Onboard appId={appId} configId={configId} />
+            <div className="border-t pt-3 space-y-2 text-sm">
+              <div className="text-slate-500">Терезе ачылбаса — Meta барагын ушул эле өтмөктө ачуу:</div>
+              <a
+                href={dialogUrl(appId, configId, `https://${host}/connect/onboard/callback`)}
+                className="inline-block rounded-xl bg-slate-800 text-white px-6 py-3 font-medium"
+              >
+                ↪ Meta барагы аркылуу туташтыруу
+              </a>
+              <div className="text-xs text-slate-500">
+                Бир жолу: Facebook Login for Business → Settings → <b>Valid OAuth Redirect URIs</b>:
+                <code className="block mt-1 rounded-lg bg-slate-100 px-3 py-2 select-all">https://{host}/connect/onboard/callback</code>
+              </div>
+            </div>
           </>
         )}
         {hasPrev && (
