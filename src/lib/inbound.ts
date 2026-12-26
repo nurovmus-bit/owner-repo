@@ -1,10 +1,10 @@
-import { sql, upsertContact, saveMessage, getSetting } from "./db";
+import { sql, upsertContact, saveMessage, getSetting, addKnown, removeKnown } from "./db";
 import { notifyManagers, escapeHtml, adminUrl } from "./telegram";
 import { TEST_WA } from "./whatsapp";
 import { markReadWithTyping, type InboundEvent } from "./whatsapp";
 import { replyWithAI, transcribeVoice } from "./ai";
 
-const DEBOUNCE_MS = Number(process.env.REPLY_DEBOUNCE_MS ?? 3000);
+const DEBOUNCE_MS = Number(process.env.REPLY_DEBOUNCE_MS ?? 10000);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Webhookтан (же тест-чаттан) келген окуяларды иштетет. */
@@ -15,6 +15,12 @@ export async function handleEvents(events: InboundEvent[]) {
     try {
       if (e.kind === "status") {
         await sql`UPDATE messages SET status = ${e.status} WHERE wa_message_id = ${e.messageId}`;
+        continue;
+      }
+
+      if (e.kind === "known") {
+        if (e.remove) await removeKnown(e.waId);
+        else await addKnown(e.waId, e.name);
         continue;
       }
 

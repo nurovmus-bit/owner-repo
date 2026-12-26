@@ -1,8 +1,8 @@
 import { headers } from "next/headers";
-import { getSetting } from "@/lib/db";
+import { countKnown, getSetting } from "@/lib/db";
 import { getWaConfig } from "@/lib/whatsapp";
 import Onboard from "./Onboard";
-import { fixSubscription, restorePrevious, saveEsConfig } from "./actions";
+import { fixSubscription, restorePrevious, saveEsConfig, syncPhoneData } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +13,7 @@ export default async function OnboardPage({ searchParams }: { searchParams: Prom
   const configId = await getSetting("wa_es_config_id");
   const hasPrev = Boolean(await getSetting("wa_prev_phone_number_id"));
   const hasEsToken = Boolean(await getSetting("wa_es_token"));
+  const known = await countKnown().catch(() => 0);
   const { appSecret } = await getWaConfig();
 
   return (
@@ -58,6 +59,14 @@ export default async function OnboardPage({ searchParams }: { searchParams: Prom
           <form action={fixSubscription}>
             <button className="rounded-xl bg-emerald-600 text-white px-5 py-2 text-sm">🔗 Webhook жазылуусун бүтүрүү</button>
           </form>
+        )}
+        {hasEsToken && (
+          <div className="border-t pt-3 space-y-2 text-sm">
+            <div>📇 Тааныш кардарлар (телефондогу контакттар + мурунку чаттар): <b>{known}</b>. Аларга бот бир гана саламдашат, жоопту менеджер берет.</div>
+            <form action={syncPhoneData}>
+              <button className="rounded-xl bg-slate-800 text-white px-5 py-2 text-sm">📇 Телефондогу контакттарды жүктөө</button>
+            </form>
+          </div>
         )}
         {hasPrev && (
           <form action={restorePrevious}>

@@ -1,6 +1,6 @@
 import { generateText, tool, isStepCount, transcribe } from "ai";
 import { z } from "zod";
-import { sql, getHistory, getSetting, saveMessage, type Contact } from "./db";
+import { sql, getHistory, getSetting, saveMessage, isKnownCustomer, type Contact } from "./db";
 import { sendText, downloadMedia, TEST_WA } from "./whatsapp";
 import { DEFAULT_KNOWLEDGE, resolveKnowledge } from "./default-knowledge";
 import { notifyManagers, escapeHtml, adminUrl } from "./telegram";
@@ -28,12 +28,15 @@ function buildInstructions(knowledge: string, contact: Contact) {
 СТИЛЬ:
 - WhatsApp'ка ылайык кыска жаз: 1–3 сүйлөм. Узун тизмелерден качкын.
 - Жылуу, адамдай сүйлө, бирок ашыкча эмодзи колдонбо (эң көп 1).
-- Бир билдирүүдө бир гана суроо бер.
-- Ар бир жоопту кардарды кийинки кадамга жылдырган суроо же сунуш менен бүтүр.
+- Бир билдирүүдө эң көп бир суроо бер. Ар бир жоопту суроо менен бүтүрүүнүн кереги жок — кардарды тыкылдатпа.
+- Кардар жөн гана ыраазычылык же макулдук билдирсе ("ок", "рахмат", "спасибо", "👍", "жакшы") жана жаңы суроо жок болсо —
+  ЭЧ НЕРСЕ ЖАЗБА (бош жооп кайтар). Кардарга кайра-кайра жаза бербе.
 
 ЭРЕЖЕЛЕР:
 - Баа, мөөнөт, шарттарды БИЛИМ БАЗАСЫНАН гана ал. Базада жок нерсени ойлоп чыгарба.
   Билбесең: "Тактап, азыр билип берем" де жана handoff_to_manager чакыр.
+- Суроо ТҮШҮНҮКСҮЗ, бүдөмүк же эки маанилүү болсо, же кардар эмне каалаарын так билбесең — тактоочу суроо берип
+  отурба: ДАРОО handoff_to_manager чакыр жана кардарга менеджер жакында жазаарын кыскача айт.
 - Кардар адам менен сүйлөшкүсү келсе, нааразы болсо, татаал/өзгөчө суроо берсе, же заказ берүүгө даяр болсо
   (төлөм, дарек, келишим) — handoff_to_manager чакыр жана кардарга менеджер жакында жазаарын айт.
 - Кардардын муктаждыгын билгенде update_lead менен жаз (эмне керек, канча, качан, бюджет).
@@ -73,18 +76,33 @@ export async function replyWithAI(contactId: number): Promise<string | null> {
   const history = await getHistory(contactId, 30);
   if (history.at(-1)?.direction !== "in") return null; // акыркысы кардардан эмес — жооп берүү керек эмес
 
-  const messages = history
-    .filter((m) => m.sender !== "system")
-    .map((m) => ({
-      role: m.direction === "in" ? ("user" as const) : ("assistant" as const),
-      content: m.sender === "manager" ? `[Менеджер жазган] ${m.body}` : m.body || "[бош билдирүү]",
-    }));
+  const messages = messages_(history);
+
+  // Тааныш кардар (телефондогу контакт же мурун менеджер менен сүйлөшкөн): бир жолу саламдашып, менеджерди күтөбүз
+  if (contact.wa_id !== TEST_WA && (await isKnownCustomer(contactId, contact.wa_id))) {
+    return greetKnown(contact, contactId, messages_(history));
+  }
+
+  // Бот бир кардарга (акыркы менеджер билдирүүсүнөн бери) эң көп MAX_AI_REPLIES жолу жооп берет,
+  // андан кийин диалог менеджерге өтөт — кардарга улам-улам жаза бербейт.
+  const maxReplies = Math.max(1, Number(await getSetting("ai_max_replies", "2")) || 2);
+  const lastManagerIdx = history.findLastIndex((m) => m.sender === "manager");
+  const aiReplies = history.slice(lastManagerIdx + 1).filter((m) => m.sender === "ai").length;
+  if (aiReplies >= maxReplies) {
+    await handoff(contact, contactId, `Бот ${maxReplies} жолу жооп берди, кардар дагы жазды — менеджер улантсын`);
+    return null;
+  }
+  const isLastReply = aiReplies + 1 >= maxReplies;
 
   let handedOff = false;
 
   const result = await generateText({
     model: AI_MODEL,
-    instructions: buildInstructions(knowledge, contact),
+    instructions:
+      buildInstructions(knowledge, contact) +
+      (isLastReply
+        ? "\n\nЭСКЕРТҮҮ: бул сенин бул кардарга АКЫРКЫ жообуң. Суроосуна кыскача жооп бер жана андан ары менеджер жакында улантаарын айт. Суроо берип бүтүрбө."
+        : ""),
     messages,
     stopWhen: isStepCount(4),
     tools: {
@@ -109,17 +127,7 @@ export async function replyWithAI(contactId: number): Promise<string | null> {
         inputSchema: z.object({ reason: z.string().describe("Эмне үчүн менеджер керек") }),
         execute: async ({ reason }) => {
           handedOff = true;
-          await sql`UPDATE contacts SET status = 'handoff', ai_enabled = false, handoff_reason = ${reason}
-                    WHERE id = ${contactId}`;
-          await saveMessage({ contactId, direction: "out", sender: "system", body: `Менеджерге өткөрүлдү: ${reason}` });
-          const [fresh] = await sql<Contact[]>`SELECT * FROM contacts WHERE id = ${contactId}`;
-          const need = fresh?.need ? `\n📝 ${escapeHtml(fresh.need)}` : "";
-          await notifyManagers(
-            `🙋 <b>Кардар менеджерди күтүүдө</b>${contact.wa_id === TEST_WA ? " (🧪 тест)" : ""}\n` +
-              `👤 ${escapeHtml(contact.name ?? "аты белгисиз")} · +${contact.wa_id}\n` +
-              `❓ ${escapeHtml(reason)}${need}\n\n` +
-              `<a href="https://wa.me/${contact.wa_id}">WhatsApp'та ачуу</a> · <a href="${adminUrl(`/c/${contactId}`)}">Админкада</a>`,
-          );
+          await handoff(contact, contactId, reason);
           return { ok: true, note: "Кардарга менеджер жакында жазаарын кыскача айт." };
         },
       }),
@@ -138,8 +146,62 @@ export async function replyWithAI(contactId: number): Promise<string | null> {
 
   const waId = await sendText(contact.wa_id, text);
   await saveMessage({ contactId, direction: "out", sender: "ai", body: text, waMessageId: waId, status: "sent" });
+  if (isLastReply && !handedOff) {
+    await handoff(contact, contactId, `Бот ${maxReplies} жолу жооп берди — андан ары менеджер улантсын`);
+    return text;
+  }
   if (contact.status === "new") {
     await sql`UPDATE contacts SET status = 'in_progress' WHERE id = ${contactId} AND status = 'new'`;
   }
   return text;
+}
+
+/** Диалогду менеджерге өткөрөт: ботту өчүрөт, системалык белги калтырат, Telegram'га кабар берет. */
+async function handoff(contact: Contact, contactId: number, reason: string) {
+  await sql`UPDATE contacts SET status = 'handoff', ai_enabled = false, handoff_reason = ${reason}
+            WHERE id = ${contactId}`;
+  await saveMessage({ contactId, direction: "out", sender: "system", body: `Менеджерге өткөрүлдү: ${reason}` });
+  const [fresh] = await sql<Contact[]>`SELECT * FROM contacts WHERE id = ${contactId}`;
+  const need = fresh?.need ? `\n📝 ${escapeHtml(fresh.need)}` : "";
+  await notifyManagers(
+    `🙋 <b>Кардар менеджерди күтүүдө</b>${contact.wa_id === TEST_WA ? " (🧪 тест)" : ""}\n` +
+      `👤 ${escapeHtml(contact.name ?? "аты белгисиз")} · +${contact.wa_id}\n` +
+      `❓ ${escapeHtml(reason)}${need}\n\n` +
+      `<a href="https://wa.me/${contact.wa_id}">WhatsApp'та ачуу</a> · <a href="${adminUrl(`/c/${contactId}`)}">Админкада</a>`,
+  );
+}
+
+type Hist = Awaited<ReturnType<typeof getHistory>>;
+function messages_(history: Hist) {
+  return history
+    .filter((m) => m.sender !== "system")
+    .map((m) => ({
+      role: m.direction === "in" ? ("user" as const) : ("assistant" as const),
+      content: m.sender === "manager" ? `[Менеджер жазган] ${m.body}` : m.body || "[бош билдирүү]",
+    }));
+}
+
+/** Тааныш кардарга бир гана кыска салам жазып, ботту өчүрөт жана менеджерге кабар берет. */
+async function greetKnown(contact: Contact, contactId: number, messages: ReturnType<typeof messages_>) {
+  const { text: raw } = await generateText({
+    model: AI_MODEL,
+    instructions: `Сен ${process.env.BUSINESS_NAME ?? "Panurtex"} компаниясынын WhatsApp'тагы жардамчысысың. Бул кардар компанияга тааныш.
+Кардарга БИР кыска сүйлөм менен жылуу саламдаш жана менеджер жакында жооп берерин айт. Суроого жооп бербе, баа айтпа, суроо бербе.
+Кардардын акыркы билдирүүсүнүн тилинде жаз (орусча / кыргызча / англисче), тилдерди аралаштырба.`,
+    messages: messages.slice(-6),
+  });
+  const text = raw.trim();
+  await sql`UPDATE contacts SET ai_enabled = false WHERE id = ${contactId}`;
+  await saveMessage({ contactId, direction: "out", sender: "system", body: "Тааныш кардар — бот саламдашып, менеджерге калтырды" });
+  if (text) {
+    const waId = await sendText(contact.wa_id, text);
+    await saveMessage({ contactId, direction: "out", sender: "ai", body: text, waMessageId: waId, status: "sent" });
+  }
+  const last = messages.filter((m) => m.role === "user").at(-1)?.content ?? "";
+  await notifyManagers(
+    `👋 <b>Тааныш кардар жазды</b> — бот саламдашты, жоопту сиз бериңиз\n` +
+      `👤 ${escapeHtml(contact.name ?? "аты белгисиз")} · +${contact.wa_id}\n💬 ${escapeHtml(last.slice(0, 300))}\n\n` +
+      `<a href="https://wa.me/${contact.wa_id}">WhatsApp'та ачуу</a> · <a href="${adminUrl(`/c/${contactId}`)}">Админкада</a>`,
+  );
+  return text || null;
 }

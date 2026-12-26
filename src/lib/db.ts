@@ -112,3 +112,37 @@ export async function getHistory(contactId: number, limit = 30): Promise<Message
     ORDER BY created_at DESC, id DESC LIMIT ${limit}`;
   return rows.reverse();
 }
+
+// ---------- Тааныш кардарлар (телефондогу контакттар жана мурунку чаттар) ----------
+let phonebookReady: Promise<unknown> | null = null;
+function ensurePhonebook() {
+  phonebookReady ??= sql`CREATE TABLE IF NOT EXISTS phonebook (
+    wa_id TEXT PRIMARY KEY, name TEXT, added_at TIMESTAMPTZ NOT NULL DEFAULT now())`;
+  return phonebookReady;
+}
+
+export async function addKnown(waId: string, name: string | null) {
+  await ensurePhonebook();
+  await sql`INSERT INTO phonebook (wa_id, name) VALUES (${waId}, ${name})
+            ON CONFLICT (wa_id) DO UPDATE SET name = COALESCE(EXCLUDED.name, phonebook.name)`;
+}
+
+export async function removeKnown(waId: string) {
+  await ensurePhonebook();
+  await sql`DELETE FROM phonebook WHERE wa_id = ${waId}`;
+}
+
+export async function countKnown(): Promise<number> {
+  await ensurePhonebook();
+  const [{ n }] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM phonebook`;
+  return n;
+}
+
+/** Кардар тааныштыр: телефондун контакттарында бар, же менеджер мурун ага телефондон жазган. */
+export async function isKnownCustomer(contactId: number, waId: string): Promise<boolean> {
+  await ensurePhonebook();
+  const [r] = await sql<{ known: boolean }[]>`
+    SELECT EXISTS (SELECT 1 FROM phonebook WHERE wa_id = ${waId})
+        OR EXISTS (SELECT 1 FROM messages WHERE contact_id = ${contactId} AND sender = 'manager') AS known`;
+  return Boolean(r?.known);
+}

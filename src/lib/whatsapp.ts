@@ -129,7 +129,8 @@ export type InboundEvent =
       mediaId?: string;
     }
   | { kind: "echo"; waId: string; messageId: string; text: string } // менеджер WhatsApp Business колдонмосунан жазды
-  | { kind: "status"; messageId: string; status: string };
+  | { kind: "status"; messageId: string; status: string }
+  | { kind: "known"; waId: string; name: string | null; remove?: boolean }; // телефондогу контакт же мурунку чат (coexistence синхрону)
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function parseWebhook(payload: any): InboundEvent[] {
@@ -152,6 +153,21 @@ export function parseWebhook(payload: any): InboundEvent[] {
           else events.push({ ...base, type: "other", text: `[${m.type}]` });
         }
         for (const s of v.statuses ?? []) events.push({ kind: "status", messageId: s.id, status: s.status });
+      }
+      if (change.field === "smb_app_state_sync") {
+        for (const it of v.state_sync ?? []) {
+          const num = String(it.contact?.phone_number ?? "").replace(/\D/g, "");
+          if (it.type === "contact" && num)
+            events.push({ kind: "known", waId: num, name: it.contact?.full_name ?? null, remove: it.action === "remove" });
+        }
+      }
+      if (change.field === "history") {
+        for (const h of v.history ?? []) {
+          for (const t of h.threads ?? []) {
+            const num = String(t.id ?? "").replace(/\D/g, "");
+            if (num) events.push({ kind: "known", waId: num, name: null });
+          }
+        }
       }
       if (change.field === "smb_message_echoes") {
         for (const m of v.message_echoes ?? []) {

@@ -127,6 +127,26 @@ export async function fixSubscription() {
   back("✅ Колдонмо WABA'га жазылды, бот жаңы токен менен иштейт. Эми башка телефондон жазып сынап көрүңүз.");
 }
 
+/**
+ * Coexistence: телефондогу контакттарды жана чат тарыхын Meta'дан суратат (туташкандан кийин 24 сааттын ичинде гана).
+ * Жыйынтык webhook аркылуу келет (smb_app_state_sync жана history талаалары) — тааныш кардарлар тизмеси толот.
+ */
+export async function syncPhoneData() {
+  const { token, phoneNumberId } = await getWaConfig();
+  if (!token || !phoneNumberId) back("⚠ Номер туташтырылган эмес.");
+  const out: string[] = [];
+  for (const syncType of ["smb_app_state_sync", "history"]) {
+    const r = await fetch(`${GRAPH}/${phoneNumberId}/smb_app_data`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ messaging_product: "whatsapp", sync_type: syncType }),
+    });
+    const j = await r.json().catch(() => ({}));
+    out.push(r.ok ? `✅ ${syncType}: суралды` : `❌ ${syncType}: ${r.status} ${JSON.stringify(j).slice(0, 300)}`);
+  }
+  back(out.join("\n") + "\nКонтакттар бир нече мүнөттө келет — бетти кийин жаңыртып, санын караңыз.");
+}
+
 /** Мурунку (тест) номерге кайтуу. */
 export async function restorePrevious() {
   const prev = {
