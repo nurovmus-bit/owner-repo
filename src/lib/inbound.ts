@@ -1,4 +1,4 @@
-import { sql, upsertContact, saveMessage, getSetting, addKnown, removeKnown } from "./db";
+import { sql, upsertContact, saveMessage, getSetting, setSetting, addKnown, removeKnown } from "./db";
 import { notifyManagers, escapeHtml, adminUrl } from "./telegram";
 import { TEST_WA } from "./whatsapp";
 import { markReadWithTyping, type InboundEvent } from "./whatsapp";
@@ -10,6 +10,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Webhookтан (же тест-чаттан) келген окуяларды иштетет. */
 export async function handleEvents(events: InboundEvent[]) {
   const toReply = new Set<number>();
+  await migrateOnce().catch((err) => console.error("Миграция катасы:", err));
 
   for (const e of events) {
     try {
@@ -84,4 +85,16 @@ async function notifyIfFirst(contactId: number, waId: string, name: string | nul
     `🆕 <b>Жаңы кардар</b>\n👤 ${escapeHtml(name ?? "аты белгисиз")} · +${waId}\n💬 ${escapeHtml(body.slice(0, 300))}\n\n` +
       `<a href="${adminUrl(`/c/${contactId}`)}">Админкада ачуу</a>`,
   );
+}
+
+/**
+ * Бир жолку оңдоо: эски эрежелер боюнча (менеджер телефондон жазганда же тааныш кардарга саламдашканда)
+ * өчүп калган ботту кайра күйгүзөт. Жеке байланыштар өчүк бойдон калат.
+ */
+async function migrateOnce() {
+  if ((await getSetting("migr_reenable_bots_v1")) === "done") return;
+  await sql`UPDATE contacts SET ai_enabled = true,
+              status = CASE WHEN status = 'handoff' THEN 'in_progress' ELSE status END
+            WHERE ai_enabled = false AND status <> 'personal'`;
+  await setSetting("migr_reenable_bots_v1", "done");
 }
