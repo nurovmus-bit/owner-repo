@@ -1,4 +1,4 @@
-import { sql, upsertContact, saveMessage, getSetting, setSetting, addKnown, removeKnown } from "./db";
+import { sql, upsertContact, saveMessage, getSetting, setSetting, addKnown, removeKnown, addOldChat } from "./db";
 import { notifyManagers, escapeHtml, adminUrl } from "./telegram";
 import { TEST_WA } from "./whatsapp";
 import { markReadWithTyping, type InboundEvent } from "./whatsapp";
@@ -17,6 +17,11 @@ export async function handleEvents(events: InboundEvent[]) {
     try {
       if (e.kind === "status") {
         await sql`UPDATE messages SET status = ${e.status} WHERE wa_message_id = ${e.messageId}`;
+        continue;
+      }
+
+      if (e.kind === "history") {
+        await addOldChat(e.rows);
         continue;
       }
 

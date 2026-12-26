@@ -138,6 +138,33 @@ export async function countKnown(): Promise<number> {
   return n;
 }
 
+let oldChatReady: Promise<unknown> | null = null;
+function ensureOldChat() {
+  oldChatReady ??= sql`CREATE TABLE IF NOT EXISTS old_chat (
+    id TEXT PRIMARY KEY, wa_id TEXT NOT NULL, from_me BOOLEAN NOT NULL, body TEXT NOT NULL, ts TIMESTAMPTZ NOT NULL)`
+    .then(() => sql`CREATE INDEX IF NOT EXISTS old_chat_wa_ts ON old_chat (wa_id, ts DESC)`);
+  return oldChatReady;
+}
+
+/** Бот туташканга чейинки эски чаттардын билдирүүлөрүн сактайт (Meta'нын history синхрону). */
+export async function addOldChat(rows: { id: string; waId: string; fromMe: boolean; body: string; ts: Date }[]) {
+  if (!rows.length) return;
+  await ensureOldChat();
+  await sql`INSERT INTO old_chat (id, wa_id, from_me, body, ts)
+    SELECT * FROM unnest(${rows.map((r) => r.id)}::text[], ${rows.map((r) => r.waId)}::text[],
+                         ${rows.map((r) => r.fromMe)}::bool[], ${rows.map((r) => r.body)}::text[],
+                         ${rows.map((r) => r.ts.toISOString())}::timestamptz[])
+    ON CONFLICT (id) DO NOTHING`;
+}
+
+/** Эски чаттын акыркы билдирүүлөрү (эскиден жаңыга карай). */
+export async function getOldChat(waId: string, limit = 30) {
+  await ensureOldChat();
+  const rows = await sql<{ from_me: boolean; body: string; ts: Date }[]>`
+    SELECT from_me, body, ts FROM old_chat WHERE wa_id = ${waId} ORDER BY ts DESC LIMIT ${limit}`;
+  return rows.reverse();
+}
+
 /** Телефондо сакталган аты (мисалы "Апа", "Асан дос"). */
 export async function getPhonebookName(waId: string): Promise<string | null> {
   await ensurePhonebook();

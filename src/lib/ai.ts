@@ -1,6 +1,6 @@
 import { generateText, tool, isStepCount, transcribe } from "ai";
 import { z } from "zod";
-import { sql, getHistory, getSetting, saveMessage, isKnownCustomer, getPhonebookName, type Contact } from "./db";
+import { sql, getHistory, getSetting, saveMessage, isKnownCustomer, getPhonebookName, getOldChat, type Contact } from "./db";
 import { sendText, downloadMedia, TEST_WA } from "./whatsapp";
 import { DEFAULT_KNOWLEDGE, resolveKnowledge } from "./default-knowledge";
 import { notifyManagers, escapeHtml, adminUrl } from "./telegram";
@@ -109,7 +109,7 @@ export async function replyWithAI(contactId: number): Promise<string | null> {
   const personalPhone = ((await getSetting("personal_phone")) || process.env.PERSONAL_PHONE || "");
 
   // Тааныш адамдан келсе — адегенде жеке билдирүүбү деп өзүнчө текшеребиз (аялы, балдары, туугандары)
-  if (known && (await isPersonalMessage(history, savedName))) {
+  if (known && (await isPersonalMessage(history, savedName, contact.wa_id))) {
     const lastIn = history.filter((m) => m.direction === "in").at(-1)?.body ?? "";
     const reply = await markPersonal(contact, contactId, "Жеке билдирүү (алдын ала текшерүү)", savedName, personalPhone, lastIn);
     if (!reply) return null;
@@ -175,6 +175,9 @@ export async function replyWithAI(contactId: number): Promise<string | null> {
           "Мындан кийин бот бул кишиге жазбайт.",
         inputSchema: z.object({ reason: z.string().describe("Эмне үчүн жеке деп ойлойсуң") }),
         execute: async ({ reason }) => {
+          if (!(await isPersonalMessage(history, savedName, contact.wa_id))) {
+            return { ok: false, note: "Текшерүү боюнча бул КАРДАР. Кадимки кардардай жооп бер, personal_contact кайра чакырба." };
+          }
           handedOff = true;
           const lastIn = history.filter((m) => m.direction === "in").at(-1)?.body ?? "";
           personalText = (await markPersonal(contact, contactId, reason, savedName, personalPhone, lastIn)) ?? "";
@@ -275,7 +278,7 @@ export async function checkPersonalWhileOff(contactId: number): Promise<void> {
   const history = await getHistory(contactId, 12);
   if (history.at(-1)?.direction !== "in") return;
   const savedName = await getPhonebookName(contact.wa_id);
-  if (!(await isPersonalMessage(history, savedName))) return;
+  if (!(await isPersonalMessage(history, savedName, contact.wa_id))) return;
   const lastIn = history.filter((m) => m.direction === "in").at(-1)?.body ?? "";
   const personalPhone = (await getSetting("personal_phone")) || process.env.PERSONAL_PHONE || "";
   const reply = await markPersonal(contact, contactId, "Бот өчүк кезде жеке билдирүү келди", savedName, personalPhone, lastIn);
@@ -285,7 +288,11 @@ export async function checkPersonalWhileOff(contactId: number): Promise<void> {
 }
 
 /** Акыркы билдирүүлөр ээсине жеке (үй-бүлөлүк/достук) кайрылуубу — өзүнчө кыска текшерүү. */
-async function isPersonalMessage(history: Hist, savedName: string | null): Promise<boolean> {
+async function isPersonalMessage(history: Hist, savedName: string | null, waId: string): Promise<boolean> {
+  const old = await getOldChat(waId, 30).catch(() => []);
+  const oldText = old.length
+    ? old.map((m) => `${m.from_me ? "Ээси" : "Ал"}: ${m.body.slice(0, 200)}`).join("\n")
+    : "";
   const { text } = await generateText({
     model: AI_MODEL,
     instructions: `Бул басмакананын (Пануртекс) бизнес WhatsApp номери. Ага кардарлар менен катар ээсинин аялы/күйөөсү, балдары,
@@ -299,6 +306,12 @@ PERSONAL деп эсепте, эгер: эркелетүү сөздөр ("жан
 "мени алып кет", "мектептен чыктым", "тамак ичтиңби", "кайдасың"); той, үй-бүлө жаңылыктары; товар/заказ тууралуу эч нерсе жок.
 Мурунку чатта ээси менен жеке сүйлөшүүлөр (үн, сүрөт, жеке темалар) болсо — бул да жеке экенин көрсөтөт.
 BUSINESS деп эсепте, эгер: товар, баа, заказ, басма, флаг, футболка ж.б. тууралуу сураса, же жөн эле "салам"/"кандайсыз" (шектүү).
+${oldText ? `
+БОТ ТУТАШКАНГА ЧЕЙИНКИ МУРУНКУ ЧАТ (эң маанилүү далил):
+${oldText}
+- Мурунку чатта заказ, баа, басма, макет, төлөм, даана тууралуу сүйлөшүү болсо — бул КАРДАР: BUSINESS.
+- Мурунку чат толугу менен жеке (үй-бүлө, жеке иштер, эркелетүү) болсо — PERSONAL болушу мүмкүн.` : "Мурунку чат жок — шектүү болсо BUSINESS деп эсепте."}
+Шектенсең — BUSINESS. Жеке номерди кардарга жаңылыш берүү — чоң ката.
 Бир гана сөз менен жооп бер: PERSONAL же BUSINESS.`,
     messages: messages_(history).slice(-10),
   });

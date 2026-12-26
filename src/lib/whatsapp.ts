@@ -130,7 +130,10 @@ export type InboundEvent =
     }
   | { kind: "echo"; waId: string; messageId: string; text: string } // менеджер WhatsApp Business колдонмосунан жазды
   | { kind: "status"; messageId: string; status: string }
-  | { kind: "known"; waId: string; name: string | null; remove?: boolean }; // телефондогу контакт же мурунку чат (coexistence синхрону)
+  | { kind: "known"; waId: string; name: string | null; remove?: boolean } // телефондогу контакт же мурунку чат (coexistence синхрону)
+  | { kind: "history"; rows: HistoryRow[] }; // бот туташканга чейинки эски чаттардын билдирүүлөрү
+
+export type HistoryRow = { id: string; waId: string; fromMe: boolean; body: string; ts: Date };
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function parseWebhook(payload: any): InboundEvent[] {
@@ -163,10 +166,21 @@ export function parseWebhook(payload: any): InboundEvent[] {
       }
       if (change.field === "history") {
         for (const h of v.history ?? []) {
+          const rows: HistoryRow[] = [];
           for (const t of h.threads ?? []) {
             const num = String(t.id ?? "").replace(/\D/g, "");
-            if (num) events.push({ kind: "known", waId: num, name: null });
+            if (!num) continue;
+            events.push({ kind: "known", waId: num, name: null });
+            for (const m of t.messages ?? []) {
+              if (!m.id) continue;
+              const from = String(m.from ?? "").replace(/\D/g, "");
+              const body =
+                m.text?.body ?? m.image?.caption ?? m.video?.caption ?? m.document?.caption ?? (m.type ? `[${m.type}]` : "");
+              if (!body) continue;
+              rows.push({ id: m.id, waId: num, fromMe: from !== num, body: String(body).slice(0, 2000), ts: new Date(Number(m.timestamp) * 1000 || Date.now()) });
+            }
           }
+          if (rows.length) events.push({ kind: "history", rows });
         }
       }
       if (change.field === "smb_message_echoes") {
