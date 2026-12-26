@@ -151,7 +151,7 @@ export async function syncPhoneData() {
 export async function enableAllBots() {
   const rows = await sql<{ id: number }[]>`
     UPDATE contacts SET ai_enabled = true, status = CASE WHEN status = 'handoff' THEN 'in_progress' ELSE status END
-    WHERE ai_enabled = false RETURNING id`;
+    WHERE ai_enabled = false AND status <> 'personal' RETURNING id`;
   revalidatePath("/");
   back(`🤖 Бот ${rows.length} кардарга кайра күйгүзүлдү.`);
 }

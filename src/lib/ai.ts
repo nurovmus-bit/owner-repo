@@ -1,6 +1,6 @@
 import { generateText, tool, isStepCount, transcribe } from "ai";
 import { z } from "zod";
-import { sql, getHistory, getSetting, saveMessage, isKnownCustomer, type Contact } from "./db";
+import { sql, getHistory, getSetting, saveMessage, isKnownCustomer, getPhonebookName, type Contact } from "./db";
 import { sendText, downloadMedia, TEST_WA } from "./whatsapp";
 import { DEFAULT_KNOWLEDGE, resolveKnowledge } from "./default-knowledge";
 import { notifyManagers, escapeHtml, adminUrl } from "./telegram";
@@ -95,6 +95,8 @@ export async function replyWithAI(contactId: number): Promise<string | null> {
   // Тааныш кардар (телефондогу контакт же мурун менеджер менен сүйлөшкөн): менеджер бош эмес экенин айтып,
   // маалымат чогултат, баа айтпайт
   const known = contact.wa_id !== TEST_WA && (await isKnownCustomer(contactId, contact.wa_id));
+  const savedName = await getPhonebookName(contact.wa_id);
+  const personalPhone = await getSetting("personal_phone", "");
 
   // Бот бир кардарга (акыркы менеджер билдирүүсүнөн бери) чектелген сандагы жооп берет,
   // андан кийин диалог менеджерге өтөт — кардарга улам-улам жаза бербейт.
@@ -115,6 +117,7 @@ export async function replyWithAI(contactId: number): Promise<string | null> {
     model: AI_MODEL,
     instructions:
       buildInstructions(knowledge, contact) +
+      personalBlock(savedName, personalPhone) +
       (known ? knownBlock(aiReplies === 0) : "") +
       (isLastReply
         ? "\n\nЭСКЕРТҮҮ: бул сенин бул кардарга АКЫРКЫ жообуң. Суроосуна кыскача жооп бер жана андан ары менеджер жакында улантаарын айт. Суроо берип бүтүрбө."
@@ -136,6 +139,28 @@ export async function replyWithAI(contactId: number): Promise<string | null> {
               lost_reason = COALESCE(${lost_reason ?? null}, lost_reason)
             WHERE id = ${contactId}`;
           return { ok: true };
+        },
+      }),
+      personal_contact: tool({
+        description:
+          "Бул кардар эмес — ээсинин жеке тааныштары/туугандары жазып жатат (жеке маселе, бизнеске тиешеси жок). " +
+          "Мындан кийин бот бул кишиге жазбайт.",
+        inputSchema: z.object({ reason: z.string().describe("Эмне үчүн жеке деп ойлойсуң") }),
+        execute: async ({ reason }) => {
+          handedOff = true;
+          await sql`UPDATE contacts SET status = 'personal', ai_enabled = false, handoff_reason = ${reason}
+                    WHERE id = ${contactId}`;
+          await saveMessage({ contactId, direction: "out", sender: "system", body: `Жеке байланыш деп белгиленди: ${reason}` });
+          await notifyManagers(
+            `👤 <b>Жеке билдирүү</b> (бизнес эмес) — бот жеке номерди берди\n` +
+              `${escapeHtml(savedName ?? contact.name ?? "аты белгисиз")} · +${contact.wa_id}\n❓ ${escapeHtml(reason)}`,
+          );
+          return {
+            ok: true,
+            note: personalPhone
+              ? `Кыскача жана сылык жаз: бул компаниянын бизнес номери, жеке маселелер боюнча ${personalPhone} номерине жазыңыз.`
+              : "Кыскача жана сылык жаз: бул компаниянын бизнес номери, ээси билдирүүнү кийинчерээк көрөт.",
+          };
         },
       }),
       handoff_to_manager: tool({
@@ -203,6 +228,20 @@ function messages_(history: Hist) {
       role: m.direction === "in" ? ("user" as const) : ("assistant" as const),
       content: m.sender === "manager" ? `[Менеджер жазган] ${m.body}` : m.body || "[бош билдирүү]",
     }));
+}
+
+/** Жеке тааныштарды/туугандарды кардарлардан айырмалоо боюнча нускама. */
+function personalBlock(savedName: string | null, personalPhone: string) {
+  return `
+
+ЖЕКЕ ТААНЫШТАР:
+Бул номер — компаниянын бизнес номери, бирок ага ээсинин тааныштары, туугандары, достору да жазып калышат.
+${savedName ? `Бул киши телефондо "${savedName}" деп сакталган.` : "Бул киши телефондо контакт катары сакталган эмес."}
+- Эгер билдирүү АЙКЫН жеке болсо (үй-бүлө, тууган-урук, достук сүйлөшүү, той/жыйын, жеке өтүнүч, "кандайсың, үйдөгүлөр аманбы",
+  товар/кызмат/заказ тууралуу эч нерсе жок) же сакталган аты тууганды билдирсе ("Апа", "Ата", "Байке", "Эже", "Ини", "Аке", "Жеңе")
+  жана кардар заказ тууралуу сурабаса — personal_contact чакыр${personalPhone ? `, андан кийин бул бизнес номер экенин жана жеке маселе боюнча ${personalPhone} номерине жазуусун сылык айт` : ""}.
+- Шектүү болсо (жөн эле "салам", "кандайсыз") — жеке деп эсептебе, кадимки кардардай жооп бер.
+- Тааныш киши заказ же кызмат тууралуу сураса — бул кардар, кадимкидей иште.`;
 }
 
 /** Тааныш (туруктуу) кардар үчүн кошумча нускама. */

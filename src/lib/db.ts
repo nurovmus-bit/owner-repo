@@ -138,6 +138,13 @@ export async function countKnown(): Promise<number> {
   return n;
 }
 
+/** Телефондо сакталган аты (мисалы "Апа", "Асан дос"). */
+export async function getPhonebookName(waId: string): Promise<string | null> {
+  await ensurePhonebook();
+  const [r] = await sql<{ name: string | null }[]>`SELECT name FROM phonebook WHERE wa_id = ${waId}`;
+  return r?.name ?? null;
+}
+
 /** Кардар тааныштыр: телефондун контакттарында бар, же менеджер мурун ага телефондон жазган. */
 export async function isKnownCustomer(contactId: number, waId: string): Promise<boolean> {
   await ensurePhonebook();

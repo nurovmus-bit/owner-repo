@@ -38,5 +38,6 @@ export async function markSeen(contactId: number) {
 export async function saveKnowledge(formData: FormData) {
   await setSetting("knowledge", String(formData.get("knowledge") ?? ""));
   await setSetting("bot_enabled", formData.get("bot_enabled") ? "true" : "false");
+  await setSetting("personal_phone", String(formData.get("personal_phone") ?? "").trim());
   revalidatePath("/settings");
 }

@@ -4,6 +4,7 @@ export const STATUS: Record<string, { label: string; cls: string }> = {
   handoff: { label: "Менеджер керек", cls: "bg-rose-100 text-rose-800" },
   won: { label: "Сатылды", cls: "bg-emerald-100 text-emerald-800" },
   lost: { label: "Сатылган жок", cls: "bg-slate-200 text-slate-700" },
+  personal: { label: "Жеке (кардар эмес)", cls: "bg-violet-100 text-violet-800" },
 };
 
 export function fmtTime(d: Date) {
