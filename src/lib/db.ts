@@ -38,7 +38,7 @@ export type Contact = {
   id: number;
   wa_id: string;
   name: string | null;
-  status: "new" | "in_progress" | "handoff" | "won" | "lost";
+  status: "new" | "in_progress" | "handoff" | "won" | "lost" | "personal";
   ai_enabled: boolean;
   need: string | null;
   lost_reason: string | null;

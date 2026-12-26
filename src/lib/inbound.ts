@@ -2,7 +2,7 @@ import { sql, upsertContact, saveMessage, getSetting, setSetting, addKnown, remo
 import { notifyManagers, escapeHtml, adminUrl } from "./telegram";
 import { TEST_WA } from "./whatsapp";
 import { markReadWithTyping, type InboundEvent } from "./whatsapp";
-import { replyWithAI, transcribeVoice } from "./ai";
+import { replyWithAI, transcribeVoice, checkPersonalWhileOff } from "./ai";
 
 const DEBOUNCE_MS = Number(process.env.REPLY_DEBOUNCE_MS ?? 10000);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -10,6 +10,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Webhookтан (же тест-чаттан) келген окуяларды иштетет. */
 export async function handleEvents(events: InboundEvent[]) {
   const toReply = new Set<number>();
+  const toCheckPersonal = new Set<number>();
   await migrateOnce().catch((err) => console.error("Миграция катасы:", err));
 
   for (const e of events) {
@@ -59,19 +60,23 @@ export async function handleEvents(events: InboundEvent[]) {
       await notifyIfFirst(c.id, c.wa_id, c.name ?? e.name ?? null, body);
       await markReadWithTyping(e.messageId);
       if (c.ai_enabled) toReply.add(c.id);
+      else if (c.status === "handoff") toCheckPersonal.add(c.id);
     } catch (err) {
       console.error("Окуяны иштетүү катасы:", err, e);
     }
   }
 
-  if (toReply.size === 0) return;
+  if (toReply.size === 0 && toCheckPersonal.size === 0) return;
   // Кардар катары менен бир нече билдирүү жазса, баарын чогултуп бир жолу жооп беребиз
   await sleep(DEBOUNCE_MS);
-  await Promise.all(
-    [...toReply].map((id) =>
+  await Promise.all([
+    ...[...toReply].map((id) =>
       replyWithAI(id).catch((err) => console.error(`AI жооп катасы (contact ${id}):`, err)),
     ),
-  );
+    ...[...toCheckPersonal].map((id) =>
+      checkPersonalWhileOff(id).catch((err) => console.error(`Жеке текшерүү катасы (contact ${id}):`, err)),
+    ),
+  ]);
 }
 
 /** Жаңы кардардын биринчи билдирүүсү келгенде менеджерге Telegram'дан кабар берет. */
