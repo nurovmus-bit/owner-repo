@@ -46,6 +46,9 @@ function buildInstructions(knowledge: string, contact: Contact) {
 - Базада бир товарга/кызматка жазылбаган мүмкүнчүлүктү (мисалы, башка буюмга логотип салуу) өзүңчө ырастаба —
   "менеджер тактап берет" де.
 - Сен AI экениңди жашырба, эгер түз сурашса.
+- Тарыхта "[Менеджер жазган]" билдирүүлөрү болсо — бул тирүү менеджер. Менеджер талкуулап жаткан темага (анын заказы, баасы,
+  мөөнөтү, макети, төлөмү, жеткирүү) АРАЛАШПА: ага жооп бербе, менеджердин сөзүн кайталаба же каршы чыкпа —
+  "бул боюнча менеджер өзү жооп берет" деп кыскача айт. Менеджерге тиешеси жок жалпы суроолорго гана жооп бер.
 
 БҮГҮН (Бишкек убактысы): ${new Date().toLocaleString("ru-RU", { timeZone: "Asia/Bishkek", weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}.
 
@@ -84,14 +87,20 @@ export async function replyWithAI(contactId: number): Promise<string | null> {
 
   const messages = messages_(history);
 
-  // Тааныш кардар (телефондогу контакт же мурун менеджер менен сүйлөшкөн): бир жолу саламдашып, менеджерди күтөбүз
-  if (contact.wa_id !== TEST_WA && (await isKnownCustomer(contactId, contact.wa_id))) {
-    return greetKnown(contact, contactId, messages_(history));
-  }
+  // Менеджер ушул кардар менен азыр жандуу сүйлөшүп жатса — бот кийлигишпейт
+  const quietMin = Number(await getSetting("manager_quiet_min", "15")) || 15;
+  const lastManager = history.findLast((m) => m.sender === "manager");
+  if (lastManager && Date.now() - new Date(lastManager.created_at).getTime() < quietMin * 60_000) return null;
 
-  // Бот бир кардарга (акыркы менеджер билдирүүсүнөн бери) эң көп MAX_AI_REPLIES жолу жооп берет,
+  // Тааныш кардар (телефондогу контакт же мурун менеджер менен сүйлөшкөн): менеджер бош эмес экенин айтып,
+  // маалымат чогултат, баа айтпайт
+  const known = contact.wa_id !== TEST_WA && (await isKnownCustomer(contactId, contact.wa_id));
+
+  // Бот бир кардарга (акыркы менеджер билдирүүсүнөн бери) чектелген сандагы жооп берет,
   // андан кийин диалог менеджерге өтөт — кардарга улам-улам жаза бербейт.
-  const maxReplies = Math.max(1, Number(await getSetting("ai_max_replies", "2")) || 2);
+  const maxReplies = known
+    ? Math.max(1, Number(await getSetting("ai_max_replies_known", "4")) || 4)
+    : Math.max(1, Number(await getSetting("ai_max_replies", "2")) || 2);
   const lastManagerIdx = history.findLastIndex((m) => m.sender === "manager");
   const aiReplies = history.slice(lastManagerIdx + 1).filter((m) => m.sender === "ai").length;
   if (aiReplies >= maxReplies) {
@@ -106,6 +115,7 @@ export async function replyWithAI(contactId: number): Promise<string | null> {
     model: AI_MODEL,
     instructions:
       buildInstructions(knowledge, contact) +
+      (known ? knownBlock(aiReplies === 0) : "") +
       (isLastReply
         ? "\n\nЭСКЕРТҮҮ: бул сенин бул кардарга АКЫРКЫ жообуң. Суроосуна кыскача жооп бер жана андан ары менеджер жакында улантаарын айт. Суроо берип бүтүрбө."
         : ""),
@@ -152,6 +162,14 @@ export async function replyWithAI(contactId: number): Promise<string | null> {
 
   const waId = await sendText(contact.wa_id, text);
   await saveMessage({ contactId, direction: "out", sender: "ai", body: text, waMessageId: waId, status: "sent" });
+  if (known && aiReplies === 0 && !handedOff) {
+    const last = history.filter((m) => m.direction === "in").at(-1)?.body ?? "";
+    await notifyManagers(
+      `👋 <b>Тааныш кардар жазды</b> — бот маалымат чогултуп жатат, бошогондо жазыңыз\n` +
+        `👤 ${escapeHtml(contact.name ?? "аты белгисиз")} · +${contact.wa_id}\n💬 ${escapeHtml(last.slice(0, 300))}\n\n` +
+        `<a href="https://wa.me/${contact.wa_id}">WhatsApp'та ачуу</a> · <a href="${adminUrl(`/c/${contactId}`)}">Админкада</a>`,
+    );
+  }
   if (isLastReply && !handedOff) {
     await handoff(contact, contactId, `Бот ${maxReplies} жолу жооп берди — андан ары менеджер улантсын`);
     return text;
@@ -187,27 +205,16 @@ function messages_(history: Hist) {
     }));
 }
 
-/** Тааныш кардарга бир гана кыска салам жазып, ботту өчүрөт жана менеджерге кабар берет. */
-async function greetKnown(contact: Contact, contactId: number, messages: ReturnType<typeof messages_>) {
-  const { text: raw } = await generateText({
-    model: AI_MODEL,
-    instructions: `Сен ${process.env.BUSINESS_NAME ?? "Panurtex"} компаниясынын WhatsApp'тагы жардамчысысың. Бул кардар компанияга тааныш.
-Кардарга БИР кыска сүйлөм менен жылуу саламдаш жана менеджер жакында жооп берерин айт. Суроого жооп бербе, баа айтпа, суроо бербе.
-Кардар орусча жазса — орусча, англисче жазса — англисче, калган бардык учурда (кыргызча, казакчага окшош текст, үн билдирүү, түшүнүксүз) — КЫРГЫЗЧА жаз. Казакча, өзбекча эч качан жазба. Тилдерди аралаштырба.`,
-    messages: messages.slice(-6),
-  });
-  const text = raw.trim();
-  await sql`UPDATE contacts SET ai_enabled = false WHERE id = ${contactId}`;
-  await saveMessage({ contactId, direction: "out", sender: "system", body: "Тааныш кардар — бот саламдашып, менеджерге калтырды" });
-  if (text) {
-    const waId = await sendText(contact.wa_id, text);
-    await saveMessage({ contactId, direction: "out", sender: "ai", body: text, waMessageId: waId, status: "sent" });
-  }
-  const last = messages.filter((m) => m.role === "user").at(-1)?.content ?? "";
-  await notifyManagers(
-    `👋 <b>Тааныш кардар жазды</b> — бот саламдашты, жоопту сиз бериңиз\n` +
-      `👤 ${escapeHtml(contact.name ?? "аты белгисиз")} · +${contact.wa_id}\n💬 ${escapeHtml(last.slice(0, 300))}\n\n` +
-      `<a href="https://wa.me/${contact.wa_id}">WhatsApp'та ачуу</a> · <a href="${adminUrl(`/c/${contactId}`)}">Админкада</a>`,
-  );
-  return text || null;
+/** Тааныш (туруктуу) кардар үчүн кошумча нускама. */
+function knownBlock(first: boolean) {
+  return `
+
+ТААНЫШ КАРДАР (маанилүү):
+Бул кардар компанияга тааныш — мурун менеджер менен иштешкен же телефондо контакт катары сакталган.
+- ${first ? "Бул сенин ага биринчи жообуң: жылуу саламдаш, менеджерибиз азыр бош эмес, бошогондо дароо жазаарын айт жана эмне керек экенин сура." : "Менеджер бошогондо жазаарын кайра-кайра кайталаба."}
+- Максатың — менеджер үчүн маалымат чогултуу: эмне керек (товар/кызмат), канча даана, качанга чейин, макет/логотип барбы. Бир билдирүүдө бир гана суроо.
+- Чогулган маалыматты ар дайым update_lead (need) менен жаз.
+- БААЛАРДЫ, арзандатууларды, мөөнөттөрдү АЙТПА — туруктуу кардарлардын өзгөчө шарттары болушу мүмкүн. Сураса: "бааны менеджер өзү айтып берет" де.
+- Маалымат толук чогулса — кыскача ырастап, менеджер жакында жазаарын айт жана handoff_to_manager чакыр.
+- Түшүнбөсөң — дароо handoff_to_manager.`;
 }

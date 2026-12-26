@@ -25,12 +25,17 @@ export async function handleEvents(events: InboundEvent[]) {
       }
 
       if (e.kind === "echo") {
-        // Менеджер телефондогу WhatsApp Business колдонмосунан өзү жазды → бот бул кардарга тыным алат
+        // Менеджер телефондогу WhatsApp Business колдонмосунан өзү жазды. Бот өчпөйт: менеджер жандуу
+        // сүйлөшүп жатканда (manager_quiet_min) унчукпайт, андан кийин менеджердин темасына аралашпай улантат.
+        // Бот менеджерге өткөргөн (handoff) кардар болсо — менеджер жооп берди, бот кайра күйөт.
         const c = await upsertContact(e.waId);
         const saved = await saveMessage({
           contactId: c.id, direction: "out", sender: "manager", body: e.text, waMessageId: e.messageId, status: "sent",
         });
-        if (saved) await sql`UPDATE contacts SET ai_enabled = false WHERE id = ${c.id}`;
+        if (saved) {
+          await sql`UPDATE contacts SET ai_enabled = true, status = 'in_progress'
+                    WHERE id = ${c.id} AND status = 'handoff'`;
+        }
         continue;
       }
 

@@ -2,7 +2,7 @@ import { headers } from "next/headers";
 import { countKnown, getSetting } from "@/lib/db";
 import { getWaConfig } from "@/lib/whatsapp";
 import Onboard from "./Onboard";
-import { fixSubscription, restorePrevious, saveEsConfig, syncPhoneData } from "./actions";
+import { enableAllBots, fixSubscription, restorePrevious, saveEsConfig, syncPhoneData } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -65,6 +65,9 @@ export default async function OnboardPage({ searchParams }: { searchParams: Prom
             <div>📇 Тааныш кардарлар (телефондогу контакттар + мурунку чаттар): <b>{known}</b>. Аларга бот бир гана саламдашат, жоопту менеджер берет.</div>
             <form action={syncPhoneData}>
               <button className="rounded-xl bg-slate-800 text-white px-5 py-2 text-sm">📇 Телефондогу контакттарды жүктөө</button>
+            </form>
+            <form action={enableAllBots}>
+              <button className="rounded-xl bg-emerald-600 text-white px-5 py-2 text-sm">🤖 Өчүк ботторду баарына кайра күйгүзүү</button>
             </form>
           </div>
         )}

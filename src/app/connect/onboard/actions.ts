@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { getSetting, setSetting } from "@/lib/db";
+import { getSetting, setSetting, sql } from "@/lib/db";
 import { getWaConfig, resetWaConfigCache } from "@/lib/whatsapp";
 
 const GRAPH = `https://graph.facebook.com/${process.env.WA_GRAPH_VERSION ?? "v24.0"}`;
@@ -145,6 +145,15 @@ export async function syncPhoneData() {
     out.push(r.ok ? `✅ ${syncType}: суралды` : `❌ ${syncType}: ${r.status} ${JSON.stringify(j).slice(0, 300)}`);
   }
   back(out.join("\n") + "\nКонтакттар бир нече мүнөттө келет — бетти кийин жаңыртып, санын караңыз.");
+}
+
+/** Менеджер телефондон жазганда (эски эреже боюнча) өчүп калган ботту бардык кардарларга кайра күйгүзөт. */
+export async function enableAllBots() {
+  const rows = await sql<{ id: number }[]>`
+    UPDATE contacts SET ai_enabled = true, status = CASE WHEN status = 'handoff' THEN 'in_progress' ELSE status END
+    WHERE ai_enabled = false RETURNING id`;
+  revalidatePath("/");
+  back(`🤖 Бот ${rows.length} кардарга кайра күйгүзүлдү.`);
 }
 
 /** Мурунку (тест) номерге кайтуу. */
