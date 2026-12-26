@@ -56,7 +56,22 @@ export default function Onboard({ appId, configId }: { appId: string; configId: 
 
   const start = () => {
     setResult(null);
-    setStatus([]);
+    setStatus(["Meta терезеси ачылууда…"]);
+    if (!window.FB) {
+      setStatus(["❌ Facebook SDK жүктөлгөн жок (браузердин кеңейтүүсү же жарнама бөгөттөгүч тосуп жатышы мүмкүн)."]);
+      return;
+    }
+    // FB SDK каталарды console'го гана жазат — аларды убактылуу кармап, баракка чыгарабыз.
+    const origErr = console.error;
+    const origWarn = console.warn;
+    const grab = (...args: unknown[]) => {
+      const text = args.map((a) => (typeof a === "string" ? a : a instanceof Error ? a.message : JSON.stringify(a))).join(" ");
+      setStatus((s) => [...s, `⚠️ ${text.slice(0, 300)}`]);
+    };
+    console.error = (...a: unknown[]) => { grab(...a); origErr(...a); };
+    console.warn = (...a: unknown[]) => { grab(...a); origWarn(...a); };
+    setTimeout(() => { console.error = origErr; console.warn = origWarn; }, 15000);
+    try {
     window.FB.login(
       (resp: any) => {
         const code = resp?.authResponse?.code;
@@ -76,6 +91,9 @@ export default function Onboard({ appId, configId }: { appId: string; configId: 
         extras: { setup: {}, featureType: "whatsapp_business_app_onboarding", sessionInfoVersion: "3" },
       },
     );
+    } catch (e) {
+      setStatus((s) => [...s, `❌ ${e instanceof Error ? e.message : String(e)}`]);
+    }
   };
 
   return (
@@ -87,7 +105,7 @@ export default function Onboard({ appId, configId }: { appId: string; configId: 
       >
         {busy ? "Туташууда…" : ready ? "📱 WhatsApp Business номерин туташтыруу" : "Жүктөлүүдө…"}
       </button>
-      {status.length > 0 && <div className="text-xs text-slate-500">{status.join(" → ")}</div>}
+      {status.length > 0 && <div className="text-sm text-slate-700 whitespace-pre-wrap break-words">{status.join("\n")}</div>}
       {result && (
         <div className={`rounded-xl border px-4 py-3 text-sm whitespace-pre-wrap ${result.ok ? "border-emerald-300 bg-emerald-50" : "border-rose-300 bg-rose-50"}`}>
           {result.log.join("\n")}
