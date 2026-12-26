@@ -36,6 +36,7 @@ function buildInstructions(knowledge: string, contact: Contact) {
 ЭРЕЖЕЛЕР:
 - Баа, мөөнөт, шарттарды БИЛИМ БАЗАСЫНАН гана ал. Базада жок нерсени ойлоп чыгарба.
   Билбесең: "Тактап, азыр билип берем" де жана handoff_to_manager чакыр.
+- Билдирүү ээсине жеке кайрылуу болсо (эркелетүү "жаным", үй-бүлөлүк суроолор) — handoff эмес, personal_contact чакыр.
 - Суроо ТҮШҮНҮКСҮЗ, бүдөмүк же эки маанилүү болсо, же кардар эмне каалаарын так билбесең — тактоочу суроо берип
   отурба: ДАРОО handoff_to_manager чакыр жана кардарга менеджер жакында жазаарын кыскача айт.
 - Кардар адам менен сүйлөшкүсү келсе, нааразы болсо, татаал/өзгөчө суроо берсе, же заказ берүүгө даяр болсо
@@ -100,6 +101,15 @@ export async function replyWithAI(contactId: number): Promise<string | null> {
   const known = contact.wa_id !== TEST_WA && (await isKnownCustomer(contactId, contact.wa_id));
   const savedName = await getPhonebookName(contact.wa_id);
   const personalPhone = ((await getSetting("personal_phone")) || process.env.PERSONAL_PHONE || "");
+
+  // Тааныш адамдан келсе — адегенде жеке билдирүүбү деп өзүнчө текшеребиз (аялы, балдары, туугандары)
+  if (known && (await isPersonalMessage(history, savedName))) {
+    const lastIn = history.filter((m) => m.direction === "in").at(-1)?.body ?? "";
+    const reply = await markPersonal(contact, contactId, "Жеке билдирүү (алдын ала текшерүү)", savedName, personalPhone, lastIn);
+    const waId = await sendText(contact.wa_id, reply);
+    await saveMessage({ contactId, direction: "out", sender: "ai", body: reply, waMessageId: waId, status: "sent" });
+    return reply;
+  }
 
   // Бот бир кардарга (акыркы менеджер билдирүүсүнөн бери) чектелген сандагы жооп берет,
   // андан кийин диалог менеджерге өтөт — кардарга улам-улам жаза бербейт.
@@ -262,20 +272,31 @@ export async function checkPersonalWhileOff(contactId: number): Promise<void> {
   const history = await getHistory(contactId, 12);
   if (history.at(-1)?.direction !== "in") return;
   const savedName = await getPhonebookName(contact.wa_id);
-  const { text } = await generateText({
-    model: AI_MODEL,
-    instructions: `Бул басмакананын бизнес WhatsApp номери, ага ээсинин үй-бүлөсү, туугандары, достору да жазат.
-${savedName ? `Жазган киши телефондо "${savedName}" деп сакталган.` : ""}
-Кардардын АКЫРКЫ билдирүүлөрү АЙКЫН жеке маселеби (үй-бүлө, бала/тууган ээсине кайрылып жатат: "ата", "апа", "мени алып кет",
-"үйгө келесиңби", жеке өтүнүч) же бизнес/шектүү? Бир гана сөз менен жооп бер: PERSONAL же BUSINESS.`,
-    messages: messages_(history).slice(-6),
-  });
-  if (!/PERSONAL/i.test(text)) return;
+  if (!(await isPersonalMessage(history, savedName))) return;
   const lastIn = history.filter((m) => m.direction === "in").at(-1)?.body ?? "";
   const personalPhone = (await getSetting("personal_phone")) || process.env.PERSONAL_PHONE || "";
   const reply = await markPersonal(contact, contactId, "Бот өчүк кезде жеке билдирүү келди", savedName, personalPhone, lastIn);
   const waId = await sendText(contact.wa_id, reply);
   await saveMessage({ contactId, direction: "out", sender: "ai", body: reply, waMessageId: waId, status: "sent" });
+}
+
+/** Акыркы билдирүүлөр ээсине жеке (үй-бүлөлүк/достук) кайрылуубу — өзүнчө кыска текшерүү. */
+async function isPersonalMessage(history: Hist, savedName: string | null): Promise<boolean> {
+  const { text } = await generateText({
+    model: AI_MODEL,
+    instructions: `Бул басмакананын (Пануртекс) бизнес WhatsApp номери. Ага кардарлар менен катар ээсинин аялы/күйөөсү, балдары,
+ата-энеси, туугандары, достору да жазат. "[Менеджер жазган]" — ээсинин өзү жазган билдирүүлөрү.
+${savedName ? `Жазган киши телефондо "${savedName}" деп сакталган.` : ""}
+Кардардын АКЫРКЫ билдирүүсү(лөрү) ээсине ЖЕКЕ кайрылуубу?
+PERSONAL деп эсепте, эгер: эркелетүү сөздөр ("жаным", "күнүм", "алтыным", "кымбаттуум", "сагындым", "сүйөм"); үй-бүлөлүк кайрылуу
+("ата", "апа", "аке", "байке", "эже" деп ээсине кайрылып жатат); жеке суроолор ("жумуш бүттүбү", "качан келесиң", "үйгө келесиңби",
+"мени алып кет", "мектептен чыктым", "тамак ичтиңби", "кайдасың"); той, үй-бүлө жаңылыктары; товар/заказ тууралуу эч нерсе жок.
+Мурунку чатта ээси менен жеке сүйлөшүүлөр (үн, сүрөт, жеке темалар) болсо — бул да жеке экенин көрсөтөт.
+BUSINESS деп эсепте, эгер: товар, баа, заказ, басма, флаг, футболка ж.б. тууралуу сураса, же жөн эле "салам"/"кандайсыз" (шектүү).
+Бир гана сөз менен жооп бер: PERSONAL же BUSINESS.`,
+    messages: messages_(history).slice(-10),
+  });
+  return /PERSONAL/i.test(text);
 }
 
 /** Жеке тааныштарды/туугандарды кардарлардан айырмалоо боюнча нускама. */
