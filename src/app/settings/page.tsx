@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 export default async function Settings() {
   const knowledge = await getKnowledge();
   const enabled = (await getSetting("bot_enabled", "true")) === "true";
-  const personalPhone = await getSetting("personal_phone", "");
+  const personalPhone = await getSetting("personal_phone", process.env.PERSONAL_PHONE ?? "");
   return (
     <div className="h-full overflow-y-auto p-8 max-w-4xl">
       <h1 className="text-2xl font-bold">Билим базасы</h1>

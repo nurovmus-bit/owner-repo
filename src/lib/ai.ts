@@ -96,7 +96,7 @@ export async function replyWithAI(contactId: number): Promise<string | null> {
   // маалымат чогултат, баа айтпайт
   const known = contact.wa_id !== TEST_WA && (await isKnownCustomer(contactId, contact.wa_id));
   const savedName = await getPhonebookName(contact.wa_id);
-  const personalPhone = await getSetting("personal_phone", "");
+  const personalPhone = await getSetting("personal_phone", process.env.PERSONAL_PHONE ?? "");
 
   // Бот бир кардарга (акыркы менеджер билдирүүсүнөн бери) чектелген сандагы жооп берет,
   // андан кийин диалог менеджерге өтөт — кардарга улам-улам жаза бербейт.
