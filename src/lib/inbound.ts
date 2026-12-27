@@ -14,6 +14,7 @@ export async function handleEvents(events: InboundEvent[]) {
   const toReply = new Set<number>();
   const toCheckPersonal = new Set<number>();
   await migrateOnce().catch((err) => console.error("Миграция катасы:", err));
+  await addKnowledgeOnce().catch((err) => console.error("Билим базасы катасы:", err));
 
   for (const e of events) {
     try {
@@ -130,4 +131,14 @@ async function migrateOnce() {
               status = CASE WHEN status = 'handoff' THEN 'in_progress' ELSE status END
             WHERE ai_enabled = false AND status <> 'personal'`;
   await setSetting("migr_reenable_bots_v1", "done");
+}
+
+/** Менеджер чатта айткан баа билим базасына бир жолу кошулат. */
+async function addKnowledgeOnce() {
+  if ((await getSetting("migr_knowledge_tshirt_v1")) === "done") return;
+  const k = await getSetting("knowledge", "");
+  const add = "\n\nДАЯР ФУТБОЛКА + ПРИНТ (биздин футболка): ак жана кара түстө, размерлер 48–56. Баасы принти менен 500 сом/даана. " +
+    "Бул размерлерден башка (мисалы балдардын размери, 3XL жана андан чоң) болобу — менеджер тактап берет.";
+  if (!k.includes("ДАЯР ФУТБОЛКА + ПРИНТ")) await setSetting("knowledge", k + add);
+  await setSetting("migr_knowledge_tshirt_v1", "done");
 }
