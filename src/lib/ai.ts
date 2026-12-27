@@ -245,6 +245,12 @@ async function replyOnce(contactId: number): Promise<string | null> {
   const lastIn = history.filter((m) => m.direction === "in").at(-1);
   if (!handedOff && latest && lastIn && latest.id !== lastIn.id) return null;
 
+  // Жооп даярдалып жатканда менеджер телефондон жазып койсо — бот жөнөтпөйт (менеджер өзү сүйлөшүп жатат)
+  const [mgr] = await sql<{ n: number }[]>`
+    SELECT count(*)::int AS n FROM messages WHERE contact_id = ${contactId} AND sender = 'manager'
+      AND created_at > now() - interval '3 minutes'`;
+  if (mgr && mgr.n > 0 && !personalText) return null;
+
   const waId = await sendText(contact.wa_id, text);
   await saveMessage({ contactId, direction: "out", sender: "ai", body: text, waMessageId: waId, status: "sent" });
   if (isLastReply && !handedOff) {
