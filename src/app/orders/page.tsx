@@ -68,6 +68,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
                       <b className="block">{o.client}</b>
                       <span className="block text-sm text-slate-600">{o.what}, {o.qty}</span>
                       <span className="flex flex-wrap gap-1"><DueTag o={o} /><PayTag o={o} /></span>
+                      {s.key === "approve" && <span className="block text-xs text-slate-500">{o.fix_at ? "Кардар оңдоону сурады" : o.sent_ver === o.ver ? "Кардардын жообун күтүүдө" : "Кардарга жөнөтүлө элек"}</span>}
                       {WORK[s.key] && <span className={`block text-xs ${stuck ? "text-red-700 font-bold" : "text-slate-500"}`}>{o.taken_name ? `${o.taken_name} иштеп жатат` : "Кабыл алына элек"}</span>}
                     </Link>
                     );

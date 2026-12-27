@@ -83,3 +83,32 @@ CREATE TABLE IF NOT EXISTS order_msgs (
 -- Эскертмелер: этапка качан келди жана канча жолу эскертилди
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS stage_at TIMESTAMPTZ NOT NULL DEFAULT now();
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS nudges INT NOT NULL DEFAULT 0;
+
+
+-- ---------- Сүрөттөр жана макеттер. Файлдын өзү жабык Vercel Blob'до, бул жерде дареги гана ----------
+CREATE TABLE IF NOT EXISTS files (
+  id         BIGSERIAL PRIMARY KEY,
+  contact_id BIGINT REFERENCES contacts(id) ON DELETE SET NULL, -- ким жиберди (WhatsApp'тан келсе)
+  message_id BIGINT REFERENCES messages(id) ON DELETE SET NULL,
+  path       TEXT UNIQUE NOT NULL,
+  name       TEXT NOT NULL DEFAULT '',
+  mime       TEXT NOT NULL,
+  size       BIGINT NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS files_contact_idx ON files(contact_id, id);
+
+CREATE TABLE IF NOT EXISTS order_files (
+  order_id   BIGINT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  file_id    BIGINT NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+  kind       TEXT NOT NULL,                     -- ref (кардардан) | design (макет) | print (печать файлы) | work (цехтен)
+  ver        INT NOT NULL DEFAULT 0,            -- макеттин варианты
+  added_by   TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (order_id, file_id)
+);
+
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS ver INT NOT NULL DEFAULT 1;       -- макеттин азыркы варианты
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS sent_ver INT NOT NULL DEFAULT 0;  -- кардарга жөнөтүлгөн вариант
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS sent_at TIMESTAMPTZ;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS ok_ver INT NOT NULL DEFAULT 0;    -- бекитилген вариант
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS fix_at TIMESTAMPTZ;               -- кардар «Оңдоо керек» басты, сөзүн күтүп жатабыз

@@ -1,5 +1,7 @@
+import FilePicker from "@/components/FilePicker";
 import SubmitButton from "@/components/SubmitButton";
 import { sql } from "@/lib/db";
+import { contactFiles } from "@/lib/files";
 import { dayPlus } from "@/lib/stages";
 import { createOrder } from "../actions";
 
@@ -13,6 +15,9 @@ export default async function NewOrder({ searchParams }: { searchParams: Promise
         SELECT id, wa_id, COALESCE((SELECT name FROM phonebook p WHERE p.wa_id = contacts.wa_id), name) AS name, need
         FROM contacts WHERE id = ${cid}`
     : [];
+  const files = c ? await contactFiles(c.id) : [];
+  // Эски заказдарга кирбеген, акыркы 7 күндө келгендер өзү белгиленип турат
+  const { since } = (await sql<{ since: Date }[]>`SELECT now() - interval '7 days' AS since`)[0];
   const input = "mt-1 w-full min-h-11 rounded-lg border bg-white px-3 text-base";
   return (
     <div className="h-full overflow-y-auto p-4 md:p-8">
@@ -30,6 +35,12 @@ export default async function NewOrder({ searchParams }: { searchParams: Promise
           <label>Аванс, сом<input name="paid" type="number" min="0" defaultValue="0" className={input} /></label>
           <label>Качан даяр болушу керек<input name="due" type="date" required defaultValue={dayPlus(2)} className={input} /></label>
         </div>
+        {files.length > 0 && (
+          <fieldset className="space-y-2">
+            <legend className="font-semibold">Кардар жиберген сүрөттөр: ушул заказга керектүүсүн белгилеңиз</legend>
+            <FilePicker files={files} checked={(f) => f.created_at > since && !files.find((x) => x.id === f.id)?.used} />
+          </fieldset>
+        )}
         <fieldset className="space-y-1">
           <legend className="font-semibold">Кайсы жолдон өтөт</legend>
           {[["dtf", "DTF: печать гана"], ["sub", "Сублимация, кездеме: печать, каландр"], ["flag", "Желек: печать, каландр, тигүү"]].map(([v, t]) => (

@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { sql } from "@/lib/db";
-import { TPL_ALERT, TPL_JOB, TPL_LANG, TPL_READY, newToken, normPhone } from "@/lib/orders";
+import { TPL_ALERT, TPL_DESIGN, TPL_JOB, TPL_LANG, TPL_READY, newToken, normPhone } from "@/lib/orders";
 import { ROLES } from "@/lib/stages";
 import { adminUrl } from "@/lib/telegram";
 import { getWaConfig, graph } from "@/lib/whatsapp";
@@ -32,7 +32,7 @@ export async function renewLink(id: number) {
   back("✅ Жаңы шилтеме түзүлдү, эскиси иштебейт");
 }
 
-/** Meta'га шаблондорду бекитүүгө жөнөтөт: жаңы иш, кардарга «даяр», эскертме. Бар болгондорун кайра жөнөтпөйт. */
+/** Meta'га шаблондорду бекитүүгө жөнөтөт: жаңы иш, кардарга «даяр» жана «макет даяр», эскертме. Бар болгондорун кайра жөнөтпөйт. */
 export async function createTemplates() {
   const { wabaId, token } = await getWaConfig();
   if (!token || !wabaId) back("⚠ WhatsApp туташкан эмес (токен же WABA ID жок)");
@@ -52,6 +52,14 @@ export async function createTemplates() {
       name: TPL_READY, language: TPL_LANG, category: "UTILITY",
       components: [{ type: "BODY", text: "Саламатсызбы, {{1}}! №{{2}} заказыңыз даяр, алып кетсеңиз болот. Panurtex",
         example: { body_text: [["Айбек", "142"]] } }],
+    },
+    {
+      name: TPL_DESIGN, language: TPL_LANG, category: "UTILITY",
+      components: [
+        { type: "BODY", text: "Саламатсызбы, {{1}}! №{{2}} заказыңыздын макети даяр. Көрүү үчүн баскычты басыңыз. Panurtex",
+          example: { body_text: [["Айбек", "142"]] } },
+        { type: "BUTTONS", buttons: [{ type: "QUICK_REPLY", text: "Макетти көрүү" }] },
+      ],
     },
     {
       name: TPL_ALERT, language: TPL_LANG, category: "UTILITY",

@@ -100,6 +100,26 @@ export async function sendButtons(to: string, text: string, buttons: { id: strin
   return json.messages?.[0]?.id ?? `unknown_${crypto.randomUUID()}`;
 }
 
+/** Сүрөт же файл жөнөтөт (24 сааттык терезе ачык болгондо). Meta аны шилтемеден өзү алат. */
+export async function sendMedia(
+  to: string, f: { url: string; mime: string; size: number; name: string }, caption = "", asDocument = false,
+): Promise<string> {
+  if (to === TEST_WA || !(await isLive())) {
+    console.log(`[WA тест режим] → ${to}: файл ${f.name} ${caption}`);
+    return `test_${crypto.randomUUID()}`;
+  }
+  const { phoneNumberId } = await getWaConfig();
+  // WhatsApp сүрөт катары JPG/PNG жана 5 МБга чейин гана алат, калганы документ болуп кетет
+  const image = !asDocument && /^image\/(jpeg|png)$/.test(f.mime) && f.size <= 5 * 1024 * 1024;
+  const json = await graph(`${phoneNumberId}/messages`, {
+    messaging_product: "whatsapp", to,
+    ...(image
+      ? { type: "image", image: { link: f.url, ...(caption && { caption }) } }
+      : { type: "document", document: { link: f.url, filename: f.name, ...(caption && { caption }) } }),
+  });
+  return json.messages?.[0]?.id ?? `unknown_${crypto.randomUUID()}`;
+}
+
 /** Өзгөрмөлүү жана баскычтуу бекитилген шаблон (24 сааттан тышкары). */
 export async function sendTemplateFull(
   to: string, name: string, language: string, params: string[],
@@ -170,9 +190,10 @@ export type InboundEvent =
       waId: string;
       name: string | null;
       messageId: string;
-      type: "text" | "audio" | "image" | "other";
+      type: "text" | "audio" | "image" | "document" | "other";
       text: string;
       mediaId?: string;
+      fileName?: string;
       action?: string; // басылган баскычтын id/payload'у
       replyTo?: string; // кайсы билдирүүгө жооп (reply)
     }
@@ -198,6 +219,8 @@ export function parseWebhook(payload: any): InboundEvent[] {
           if (m.type === "text") events.push({ ...base, type: "text", text: m.text?.body ?? "" });
           else if (m.type === "audio") events.push({ ...base, type: "audio", text: "", mediaId: m.audio?.id });
           else if (m.type === "image") events.push({ ...base, type: "image", text: m.image?.caption ?? "", mediaId: m.image?.id });
+          else if (m.type === "document")
+            events.push({ ...base, type: "document", text: m.document?.caption ?? "", mediaId: m.document?.id, fileName: m.document?.filename });
           else if (m.type === "button") events.push({ ...base, type: "text", text: m.button?.text ?? "", action: m.button?.payload });
           else if (m.type === "interactive")
             events.push({ ...base, type: "text", text: m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title ?? "", action: m.interactive?.button_reply?.id });

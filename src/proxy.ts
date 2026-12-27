@@ -7,7 +7,7 @@ export function proxy(req: NextRequest) {
   const path = req.nextUrl.pathname;
   if (path.startsWith("/w/")) {
     if (req.method === "GET" || req.method === "HEAD") return NextResponse.next();
-    if (req.method === "POST" && /^\/w\/[\w-]+\/act$/.test(path) && !req.headers.has("next-action")) return NextResponse.next();
+    if (req.method === "POST" && /^\/w\/[\w-]+\/(act|files)$/.test(path) && !req.headers.has("next-action")) return NextResponse.next();
     return new NextResponse("Method not allowed", { status: 405 });
   }
   const password = process.env.ADMIN_PASSWORD;

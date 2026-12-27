@@ -1,11 +1,15 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import FileGrid from "@/components/FileGrid";
+import FilePicker from "@/components/FilePicker";
+import FileUpload from "@/components/FileUpload";
 import { DueTag, PayTag } from "@/components/OrderTags";
 import SubmitButton from "@/components/SubmitButton";
 import { fmtTime } from "@/components/labels";
+import { contactFiles, designsOf, orderFiles, type FileRow } from "@/lib/files";
 import { getEvents, getOrder } from "@/lib/orders";
 import { WORK, dayPlus, dm, nextStage, som, stageLabel } from "@/lib/stages";
-import { addPayment, giveOrder, managerNote, step } from "../actions";
+import { addPayment, attachFromChat, detachFile, giveOrder, managerNote, sendToClient, step } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +20,15 @@ export default async function OrderPage({ params, searchParams }: {
   if (!o) notFound();
   const { msg } = await searchParams;
   const events = await getEvents(o.id);
+  const files = await orderFiles(o.id);
+  const chat = o.contact_id ? (await contactFiles(o.contact_id)).filter((f) => !files.some((x) => x.id === f.id)) : [];
+  const vers = [...new Set(files.filter((f) => f.ver).map((f) => f.ver))];
+  const ready = designsOf(files, o.ver).length > 0;
+  const sent = o.sent_ver === o.ver;
+  const open = o.stage !== "done";
+  const remove = open ? (f: FileRow) => (
+    <form action={detachFile.bind(null, o.id, f.id)}><button className="min-h-9 px-2 text-slate-600">Алып салуу</button></form>
+  ) : undefined;
   const left = o.total - o.paid;
   const at = o.route.indexOf(o.stage);
   const input = "mt-1 w-full min-h-11 rounded-lg border bg-white px-3 text-base";
@@ -38,17 +51,66 @@ export default async function OrderPage({ params, searchParams }: {
             ))}
           </ol>
           {WORK[o.stage] && <p className="text-sm text-slate-600">{o.taken_name ? `${o.taken_name} иштеп жатат` : "Кызматкер кабыл ала элек"}</p>}
+          {o.stage === "approve" && (
+            <p className="text-sm font-semibold">
+              {!ready ? "Макет жүктөлө элек" : o.fix_at ? "Кардар оңдоону сурады, эмнени экенин жазганын күтүп жатабыз"
+                : sent ? `Кардарга ${o.sent_at ? fmtTime(o.sent_at) : ""} жөнөтүлдү, жообун күтүп жатабыз` : `${o.ver}-вариант кардарга жөнөтүлө элек`}
+            </p>
+          )}
           <div className="flex flex-wrap gap-2">
+            {o.stage === "approve" && ready && (
+              <form action={sendToClient.bind(null, o.id)}><SubmitButton plain={sent}>{sent ? "Кардарга кайра жөнөтүү" : "Кардарга жөнөтүү"}</SubmitButton></form>
+            )}
             {to && o.stage !== "ready" && (
               <form action={step.bind(null, o.id, o.stage, "next")}>
-                <SubmitButton plain={Boolean(WORK[o.stage])}>
+                <SubmitButton plain={Boolean(WORK[o.stage]) || o.stage === "approve"}>
                   {o.stage === "approve" ? "Макбул" : WORK[o.stage] ? `${WORK[o.stage]} деп белгилөө` : to === "design" ? "Дизайнга бер" : "Печатка бер"}
                 </SubmitButton>
               </form>
             )}
-            {o.stage === "approve" && <form action={step.bind(null, o.id, o.stage, "fix")}><SubmitButton plain>Оңдоо керек</SubmitButton></form>}
             {at > 0 && <form action={step.bind(null, o.id, o.stage, "back")}><SubmitButton plain>Мурунку этапка кайтаруу</SubmitButton></form>}
           </div>
+          {o.stage === "approve" && (
+            <form action={step.bind(null, o.id, o.stage, "fix")} className="flex gap-2">
+              <input name="text" required aria-label="Эмнени оңдоо керек" placeholder="Эмнени оңдоо керек" className={input + " mt-0"} />
+              <SubmitButton plain>Дизайнерге кайтаруу</SubmitButton>
+            </form>
+          )}
+        </section>
+
+        <section className={box}>
+          <h2 className="font-bold text-lg">Сүрөттөр жана макет</h2>
+          {vers.map((v) => (
+            <div key={v} className="space-y-2">
+              <h3 className="text-sm font-semibold">{v}-вариант{v === o.ok_ver ? ", бекитилген" : v === o.ver ? "" : ", эски"}</h3>
+              <FileGrid files={designsOf(files, v)} base="/files" action={remove} />
+              {files.some((f) => f.kind === "print" && f.ver === v) && <p className="text-sm text-slate-600">Печать файлдары (кардарга кетпейт)</p>}
+              <FileGrid files={files.filter((f) => f.kind === "print" && f.ver === v)} base="/files" action={remove} />
+            </div>
+          ))}
+          {([["ref", "Кардардан"], ["work", "Цехтен"]] as const).map(([k, t]) => files.some((f) => f.kind === k) && (
+            <div key={k} className="space-y-2">
+              <h3 className="text-sm font-semibold">{t}</h3>
+              <FileGrid files={files.filter((f) => f.kind === k)} base="/files" action={remove} />
+            </div>
+          ))}
+          {!files.length && <p className="text-sm text-slate-600">Азырынча файл жок</p>}
+          {open && (
+            <div className="flex flex-wrap gap-2">
+              <FileUpload url={`/orders/${o.id}/files`} order={o.id} kind="ref" label="Кардардын сүрөтүн кошуу" plain />
+              <FileUpload url={`/orders/${o.id}/files`} order={o.id} kind="design" label="Макет кошуу" accept="image/*,application/pdf" plain />
+              <FileUpload url={`/orders/${o.id}/files`} order={o.id} kind="print" label="Печать файлын кошуу" plain />
+            </div>
+          )}
+          {open && chat.length > 0 && (
+            <details>
+              <summary className="min-h-11 flex items-center text-sm font-semibold text-emerald-700 cursor-pointer">Чаттагы башка сүрөттөр: {chat.length}</summary>
+              <form action={attachFromChat.bind(null, o.id)} className="space-y-2">
+                <FilePicker files={chat} checked={() => false} />
+                <SubmitButton>Белгиленгенди кошуу</SubmitButton>
+              </form>
+            </details>
+          )}
         </section>
 
         {o.stage === "ready" && (

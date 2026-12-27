@@ -4,13 +4,14 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "node --env-file-if-exists=.env.local scripts/migrate.mjs && next build",
+    "build": "node --env-file-if-exists=.env.local scripts/migrate.mjs && node scripts/check-files.mjs && next build",
     "start": "next start",
     "lint": "eslint"
   },
   "dependencies": {
     "@neon/config": "^1.14.22",
     "@neon/env": "^2.1.25",
+    "@vercel/blob": "^3.0.1",
     "@vercel/functions": "^4.0.1",
     "@vercel/schedules": "^0.1.0",
     "ai": "^7.1.1",

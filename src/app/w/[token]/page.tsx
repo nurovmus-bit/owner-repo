@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import AutoRefresh from "@/components/AutoRefresh";
+import FileGrid from "@/components/FileGrid";
+import FileUpload from "@/components/FileUpload";
 import WorkClient from "@/components/WorkClient";
 import { DueTag } from "@/components/OrderTags";
 import { fmtTime } from "@/components/labels";
+import { filesFor, isPassed, orderFiles } from "@/lib/files";
 import { getEvents, listOrders, staffByToken, type Order } from "@/lib/orders";
 import { ROLES, WORK, type Stage } from "@/lib/stages";
 import { isWorkTime } from "@/lib/worktime";
@@ -19,12 +22,22 @@ export default async function Work({ params, searchParams }: {
   const s = await staffByToken(token);
   if (!s || !WORK[s.role as Stage]) notFound();
   const { msg } = await searchParams;
-  const mine = (await listOrders()).filter((o) => o.stage === s.role);
+  const all = await listOrders();
+  const mine = all.filter((o) => o.stage === s.role);
+  const passed = all.filter((o) => isPassed(o, s));
   const act = `/w/${token}/act`;
 
   const card = async (o: Order) => {
     const notes = (await getEvents(o.id)).filter((e) => e.kind === "note");
-    const own = o.taken_by === s.id;
+    const own = o.taken_by === s.id && o.stage === s.role;
+    const files = filesFor(s.role, o, await orderFiles(o.id));
+    const design = s.role === "design";
+    const past = o.stage !== s.role;
+    const groups = design
+      ? [{ t: "Кардардан", l: files.filter((f) => f.kind === "ref") },
+         ...[...new Set(files.filter((f) => f.ver).map((f) => f.ver))].map((v) => ({
+           t: `${v}-вариант${v === o.ok_ver ? ", бекитилген" : v === o.ver ? "" : ", эски"}`, l: files.filter((f) => f.ver === v) }))]
+      : [{ t: files.some((f) => f.ver) ? (o.ok_ver === o.ver ? "Бекитилген макет" : "Макет") : "Кардардын сүрөттөрү", l: files }];
     return (
       <article key={o.id} className="bg-white rounded-2xl border p-4 space-y-3">
         <div className="flex justify-between items-center gap-2"><span className="text-slate-500">№{o.id}</span><DueTag o={o} /></div>
@@ -35,7 +48,16 @@ export default async function Work({ params, searchParams }: {
             {notes.map((e) => <li key={e.id} className="break-words"><time className="text-slate-500">{fmtTime(e.created_at)}</time> {e.body}</li>)}
           </ul>
         )}
-        {o.taken_by && !own ? <p className="text-slate-600">{o.taken_name} иштеп жатат</p> : (
+        {groups.map((g) => g.l.length > 0 && (
+          <div key={g.t} className="space-y-1"><h4 className="text-sm font-semibold text-slate-600">{g.t}</h4><FileGrid files={g.l} base={`/w/${token}/f`} /></div>
+        ))}
+        {design && (own || past) && (
+          <div className="flex flex-wrap gap-2">
+            {own && <FileUpload url={`/w/${token}/files`} order={o.id} kind="design" label="Макет жүктөө" accept="image/*,application/pdf" />}
+            <FileUpload url={`/w/${token}/files`} order={o.id} kind="print" label="Печать файлын жүктөө" plain />
+          </div>
+        )}
+        {past ? <p className="text-slate-600">{o.stage === "approve" ? "Кардардын жообун күтүп жатабыз" : "Печатка өттү"}</p> : o.taken_by && !own ? <p className="text-slate-600">{o.taken_name} иштеп жатат</p> : (
           <form method="post" action={act}>
             <input type="hidden" name="id" value={o.id} />
             <button name="a" value={own ? "done" : "take"} className="w-full min-h-14 rounded-xl bg-emerald-700 text-white text-lg font-semibold">
@@ -70,6 +92,7 @@ export default async function Work({ params, searchParams }: {
       {msg && <p className="rounded-lg bg-amber-100 text-amber-900 px-3 py-2">{msg}</p>}
       {await group("Иштеп жатам", mine.filter((o) => o.taken_by === s.id), "Азыр колуңузда иш жок")}
       {await group("Кабыл алуу керек", mine.filter((o) => !o.taken_by), "Жаңы иш жок")}
+      {await group("Бүтүргөнүм", passed)}
       {await group("Башкалар алган", mine.filter((o) => o.taken_by && o.taken_by !== s.id))}
     </div>
   );

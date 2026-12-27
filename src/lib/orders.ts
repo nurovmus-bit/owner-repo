@@ -1,7 +1,8 @@
 import crypto from "node:crypto";
 import { sql, saveMessage, upsertContact, type Contact } from "./db";
 import { adminUrl, escapeHtml, notifyManagers } from "./telegram";
-import { sendButtons, sendTemplateFull, sendText } from "./whatsapp";
+import { attachFile, designsOf, filesFor, orderFiles, staffMayAdd, tempUrl, type FileKind, type OrderFile } from "./files";
+import { sendButtons, sendMedia, sendTemplateFull, sendText } from "./whatsapp";
 import { WORK, dueText, nextStage, prevStage, som, stageLabel, type Stage } from "./stages";
 
 export type Staff = { id: number; name: string; role: string; wa_id: string; token: string; active: boolean };
@@ -10,12 +11,14 @@ export type Order = {
   route: Stage[]; stage: Stage; taken_by: number | null; taken_name: string | null;
   due: string; total: number; paid: number; debt_due: string | null;
   stage_at: Date; nudges: number;
+  ver: number; sent_ver: number; sent_at: Date | null; ok_ver: number; fix_at: Date | null;
 };
 export type OrderEvent = { id: number; kind: string; body: string; created_at: Date };
 
 export const TPL_JOB = "staff_new_job";
 export const TPL_READY = "client_order_ready";
 export const TPL_ALERT = "order_alert";
+export const TPL_DESIGN = "client_design_ready";
 export const TPL_LANG = "ky_KG";
 
 export const listOrders = () => sql<Order[]>`
@@ -59,11 +62,16 @@ export function normPhone(raw: string): string {
 
 /** Этапты которот; абалы өзгөрүп калган болсо false. Кабар жөнөтпөйт — ал үчүн notifyStage. */
 export async function moveOrder(o: Order, to: Stage, note: string): Promise<boolean> {
+  // Дизайнга кайтса, жаңы макет кийинки вариант болот; бекитүүдөн алдыга өтсө — азыркы вариант бекитилди
   const rows = await sql`
     UPDATE orders SET stage = ${to}, taken_by = NULL, stage_at = now(), nudges = 0,
+      ver = ver + CASE WHEN ${to} = 'design' AND EXISTS (
+        SELECT 1 FROM order_files x WHERE x.order_id = orders.id AND x.kind = 'design' AND x.ver = orders.ver) THEN 1 ELSE 0 END,
+      ok_ver = CASE WHEN ${o.stage === "approve" && to !== "design"} THEN ver ELSE ok_ver END,
+      fix_at = NULL,
       done_at = CASE WHEN ${to} = 'done' THEN now() ELSE NULL END,
       debt_due = CASE WHEN ${to} = 'done' THEN debt_due ELSE NULL END
-    WHERE id = ${o.id} AND stage = ${o.stage} RETURNING id`;
+    WHERE id = ${o.id} AND stage = ${o.stage} AND ver = ${o.ver} RETURNING id`;
   if (!rows.length) return false;
   await logEvent(o.id, note);
   return true;
@@ -146,8 +154,10 @@ export const teamOf = (stage: string) =>
 /** Кызматкерге иш жөнүндө кабар, «Кабыл алдым» баскычы менен. */
 export async function sendJob(o: Order, s: Staff, head: string) {
   try {
+    const n = filesFor(s.role, o, await orderFiles(o.id)).length;
+    const files = n ? `\n📎 Файлдар: ${n}. «Кабыл алдым» бассаңыз, ушул жерге келет.` : "";
     const msgId = (await windowOpen(s.wa_id))
-      ? await sendButtons(s.wa_id, `${head}\n${jobText(o)}\n\n${staffUrl(s)}`, [{ id: `take:${o.id}`, title: "Кабыл алдым" }])
+      ? await sendButtons(s.wa_id, `${head}\n${jobText(o)}${files}\n\n${staffUrl(s)}`, [{ id: `take:${o.id}`, title: "Кабыл алдым" }])
       : await sendTemplateFull(s.wa_id, TPL_JOB, TPL_LANG, [String(o.id), `${o.what}, ${o.qty}`, dueText(o.due)], [
           { type: "quick_reply", value: `take:${o.id}` },
           { type: "url", value: s.token },
@@ -173,11 +183,14 @@ export async function sendAlert(o: Order, s: Staff, head: string) {
 }
 
 /** Заказ жаңы этапка келди: ошол этаптын кызматкерлерине (же менеджерге, кардарга) кабар берет. */
-export async function notifyStage(id: number) {
+export async function notifyStage(id: number, head = "🆕 Жаңы иш") {
   const o = await getOrder(id);
   if (!o) return;
   const job = jobText(o);
-  if (o.stage === "approve") return toManagers(o, `🎨 Макет даяр, кардарга көрсөтүңүз\n${job}`);
+  if (o.stage === "approve") {
+    const has = designsOf(await orderFiles(id), o.ver).length;
+    return toManagers(o, has ? `🎨 Макет даяр (${o.ver}-вариант). Карап, кардарга жөнөтүңүз\n${job}` : `🎨 Дизайн бүттү, бирок макет жүктөлгөн эмес\n${job}`);
+  }
   if (o.stage === "ready") {
     await toManagers(o, `✅ Заказ даяр\n${job}\n${o.paid < o.total ? `Калганы: ${som(o.total - o.paid)}` : "Толук төлөнгөн"}`);
     return notifyClient(o);
@@ -185,7 +198,7 @@ export async function notifyStage(id: number) {
   if (!WORK[o.stage]) return;
   const team = await teamOf(o.stage);
   if (!team.length) await logEvent(o.id, `⚠ «${stageLabel(o.stage)}» этабына кызматкер кошулган эмес, кабар кеткен жок`);
-  for (const s of team) await sendJob(o, s, "🆕 Жаңы иш");
+  for (const s of team) await sendJob(o, s, head);
 }
 
 async function notifyClient(o: Order) {
@@ -217,26 +230,202 @@ export async function markMsgFailed(waMessageId: string) {
  * Кызматкердин WhatsApp билдирүүсү. Баскыч басса — кабыл алат/бүтүрөт; биздин кабарга жооп (reply) кылып жазса —
  * заказга эскертүү болот. Башка кадимки сөздөргө тийбейбиз (ээси менен жеке жазышуу болушу мүмкүн).
  */
-export async function handleStaffMessage(s: Staff, m: { action?: string; replyTo?: string; text: string }) {
+export async function handleStaffMessage(s: Staff, m: { action?: string; replyTo?: string; text: string; fileId?: number }) {
   const btn = /^(take|done):(\d+)$/.exec(m.action ?? "");
   if (btn) {
     const id = Number(btn[2]);
     if (btn[1] === "take") {
       const err = await takeOrder(id, s);
       if (err) await track(await sendText(s.wa_id, err), id, s.name);
-      else
+      else {
+        await sendJobFiles(id, s);
         await track(
-          await sendButtons(s.wa_id, `№${id} сизде. Бүткөндө баскычты басыңыз.\nЭскертүү жазуу үчүн ушул билдирүүгө жооп бериңиз.`,
+          await sendButtons(s.wa_id, `№${id} сизде.${s.role === "design" ? " Макетти ушул билдирүүгө жооп кылып жибериңиз." : ""} Бүткөндө баскычты басыңыз.\nЭскертүү жазуу үчүн ушул билдирүүгө жооп бериңиз.`,
             [{ id: `done:${id}`, title: WORK[s.role as Stage] ?? "Бүттү" }]), id, s.name);
+      }
     } else {
       const err = await finishOrder(id, s);
       await sendText(s.wa_id, err ?? `✅ №${id}: рахмат, кийинки этапка өттү`);
     }
     return;
   }
-  if (!m.replyTo || !m.text.trim()) return;
-  const [ref] = await sql<{ order_id: number }[]>`SELECT order_id FROM order_msgs WHERE wa_message_id = ${m.replyTo}`;
-  if (!ref) return;
+  const pick = /^file:(\d+):(\d+)$/.exec(m.action ?? "");
+  if (pick) return addStaffFile(Number(pick[1]), s, Number(pick[2]));
+  const [ref] = m.replyTo
+    ? await sql<{ order_id: number }[]>`SELECT order_id FROM order_msgs WHERE wa_message_id = ${m.replyTo}` : [];
+  if (m.fileId && ref) {
+    if (m.text.trim()) await addNote(ref.order_id, s, m.text);
+    return addStaffFile(ref.order_id, s, m.fileId);
+  }
+  if (m.fileId && s.role === "design") {
+    // Дизайнер жооп (reply) кылбай жиберди: кайсы заказ экенин сурайбыз
+    const own = await sql<{ id: number }[]>`SELECT id FROM orders WHERE stage = 'design' AND taken_by = ${s.id} ORDER BY due LIMIT 3`;
+    if (own.length)
+      await sendButtons(s.wa_id, "Бул кайсы заказдын макети?", own.map((o) => ({ id: `file:${o.id}:${m.fileId}`, title: `№${o.id}` })));
+    return;
+  }
+  if (!ref || !m.text.trim()) return;
   const err = await addNote(ref.order_id, s, m.text);
   await sendText(s.wa_id, err ?? `📝 №${ref.order_id}: жазылды`);
+}
+
+/** Иш алганда файлдарын WhatsApp'ка жиберет. Дизайнерден башкасына документ катары: сапаты кысылбайт. */
+async function sendJobFiles(id: number, s: Staff) {
+  const o = await getOrder(id);
+  if (!o) return;
+  try {
+    const files = filesFor(s.role, o, await orderFiles(id));
+    for (const f of files.slice(0, 10)) await track(await sendFile(s.wa_id, f, "", s.role !== "design"), id, s.name);
+    if (files.length > 10) await sendText(s.wa_id, `Дагы ${files.length - 10} файл барагыңызда: ${staffUrl(s)}`);
+  } catch (e) {
+    console.error(`[orders] №${id} файлдары → ${s.name}:`, errText(e));
+    await sendText(s.wa_id, `Файлдар жиберилген жок, барагыңыздан ачыңыз: ${staffUrl(s)}`);
+  }
+}
+const fileName = (f: OrderFile) => f.name || `panurtex-${f.id}${/\.\w+$/.exec(f.path)?.[0] ?? ""}`;
+const sendFile = async (to: string, f: OrderFile, caption = "", asDoc = false) =>
+  sendMedia(to, { url: await tempUrl(f.path), mime: f.mime, size: f.size, name: fileName(f) }, caption, asDoc);
+
+const KIND_NOTE: Record<FileKind, string> = {
+  ref: "кардардын сүрөтүн кошту", design: "макет жүктөдү", print: "печать файлын жүктөдү", work: "сүрөт жиберди",
+};
+/** Файлды тиркеп, тарыхка жазат. Вариантын кайтарат. */
+export async function addOrderFile(orderId: number, fileId: number, kind: FileKind, by: string) {
+  const ver = await attachFile(orderId, fileId, kind, by);
+  await logEvent(orderId, `${by}: ${KIND_NOTE[kind]}${ver ? ` (${ver}-вариант)` : ""}`);
+  return ver;
+}
+
+/** Кызматкер WhatsApp'тан файл жиберди: дизайнерден — макет же печать файлы, калгандардан — менеджерге сүрөт. */
+async function addStaffFile(orderId: number, s: Staff, fileId: number) {
+  const o = await getOrder(orderId);
+  const [f] = await sql<{ mime: string }[]>`SELECT mime FROM files WHERE id = ${fileId}`;
+  if (!o || !f) return;
+  if (s.role !== "design") {
+    await addOrderFile(orderId, fileId, "work", s.name);
+    await toManagers(o, `🖼 №${orderId} · ${o.client}\n${s.name} сүрөт жиберди`);
+    await sendText(s.wa_id, `🖼 №${orderId}: менеджерге жетти`);
+    return;
+  }
+  const visual = f.mime.startsWith("image/") || f.mime === "application/pdf";
+  const kind: FileKind = o.stage === "design" && visual ? "design" : "print";
+  if (!staffMayAdd(o, s, kind) || (o.stage !== "design" && f.mime.startsWith("image/"))) {
+    await sendText(s.wa_id, `№${orderId} азыр «${stageLabel(o.stage)}» этабында, макет кошулган жок. Менеджерге айтыңыз.`);
+    return;
+  }
+  const ver = await addOrderFile(orderId, fileId, kind, s.name);
+  const text = kind === "design" ? `🎨 №${orderId}: макет сакталды (${ver}-вариант)` : `🖨 №${orderId}: печать файлы сакталды`;
+  await track(o.stage === "design"
+    ? await sendButtons(s.wa_id, `${text}. Баарын жиберип бүтсөңүз, баскычты басыңыз.`, [{ id: `done:${orderId}`, title: WORK.design! }])
+    : await sendText(s.wa_id, text), orderId, s.name);
+}
+
+// ---------- Макетти кардар менен бекитүү ----------
+const clientWa = async (o: Order) => {
+  if (o.phone) return normPhone(o.phone);
+  const [c] = await sql<{ wa_id: string }[]>`SELECT wa_id FROM contacts WHERE id = ${o.contact_id}`;
+  return c?.wa_id ?? "";
+};
+/** Боттун кардарга айткан сөзү чатта көрүнсүн жана AI кийин аны эске алсын. */
+async function sayToClient(waId: string, body: string, send: () => Promise<string>, orderId: number) {
+  const msgId = await send();
+  await track(msgId, orderId, "Кардар");
+  const c = await upsertContact(waId);
+  await saveMessage({ contactId: c.id, direction: "out", sender: "ai", body, waMessageId: msgId, status: "sent" });
+}
+
+/** Менеджер «Кардарга жөнөтүү» басты. Менеджерге көрсөтүлө турган жыйынтыкты кайтарат. */
+export async function sendDesign(id: number): Promise<string> {
+  const o = await getOrder(id);
+  if (!o || o.stage !== "approve") return "Заказ ушул арада жылып кетиптир, азыркы абалын караңыз";
+  if (!designsOf(await orderFiles(id), o.ver).length) return "Адегенде макетти жүктөңүз";
+  const wa = await clientWa(o);
+  if (!wa) return "Кардардын WhatsApp номери жок";
+  try {
+    if (await windowOpen(wa)) {
+      await deliverDesign(o, wa);
+      return "✅ Макет кардарга кетти, жообу келгенде кабар берем";
+    }
+    await sayToClient(wa, `№${id} заказыңыздын макети даяр. Көрүү үчүн баскычты басыңыз.`,
+      () => sendTemplateFull(wa, TPL_DESIGN, TPL_LANG, [o.client, String(id)], [{ type: "quick_reply", value: `show:${id}:${o.ver}` }]), id);
+    await logEvent(id, `Кардарга «макет даяр» деген кабар кетти (${o.ver}-вариант)`);
+    return "✅ Кардар 24 сааттан бери жаза элек, ошондуктан «Макетти көрүү» баскычы бар кабар кетти. Басса, макет өзү барат";
+  } catch (e) {
+    console.error(`[orders] №${id} макет:`, errText(e));
+    await logEvent(id, "⚠ Макет кардарга кеткен жок");
+    return "⚠ Макет кеткен жок. «Кызматкерлер» бөлүмүнөн шаблондор бекитилгенин текшериңиз же кайра басып көрүңүз";
+  }
+}
+
+async function deliverDesign(o: Order, wa: string) {
+  for (const f of designsOf(await orderFiles(o.id), o.ver)) await track(await sendFile(wa, f), o.id, "Кардар");
+  const body = `№${o.id} заказыңыздын макети (${o.ver}-вариант). Туура болсо «Макбул», өзгөртүү керек болсо «Оңдоо керек» баскычын басыңыз.`;
+  await sayToClient(wa, body, () => sendButtons(wa, body, [
+    { id: `ok:${o.id}:${o.ver}`, title: "Макбул" }, { id: `fix:${o.id}:${o.ver}`, title: "Оңдоо керек" },
+  ]), o.id);
+  await sql`UPDATE orders SET sent_ver = ${o.ver}, sent_at = now(), fix_at = NULL WHERE id = ${o.id} AND ver = ${o.ver}`;
+  await logEvent(o.id, `Макет кардарга жөнөтүлдү (${o.ver}-вариант)`);
+}
+
+/** Кардар макеттин баскычын басты. Башка баскыч болсо false. */
+export async function handleClientAction(c: Contact, action: string): Promise<boolean> {
+  const m = /^(ok|fix|show):(\d+):(\d+)$/.exec(action);
+  if (!m) return false;
+  const o = await getOrder(Number(m[2]));
+  if (!o || (o.contact_id !== c.id && normPhone(o.phone) !== c.wa_id)) return true;
+  const ver = Number(m[3]);
+  const say = (t: string) => sayToClient(c.wa_id, t, () => sendText(c.wa_id, t), o.id);
+  const done = `№${o.id} макети бекитилди, рахмат! Ишти баштадык, даяр болгондо кабар беребиз.`;
+  if (o.ok_ver === ver && o.stage !== "approve" && o.stage !== "design") {
+    if (m[1] === "fix") await toManagers(o, `❗ №${o.id} · ${o.client}\nКардар бекитилген макетти оңдотууну сурап жатат. Азыр: ${stageLabel(o.stage)}`,
+      "Кардар бекитилген макетти оңдотууну сурады");
+    await say(m[1] === "fix" ? "Бул макет бекитилип, ишке кеткен. Менеджерге билдирдим, өзү байланышат." : done);
+    return true;
+  }
+  if (o.stage !== "approve" || o.ver !== ver) {
+    await say(`№${o.id}: макет азыр жаңыртылып жатат, даяр болгондо жаңысын жиберебиз.`);
+    return true;
+  }
+  if (m[1] === "show") await deliverDesign(o, c.wa_id);
+  else if (m[1] === "ok") {
+    if (!(await moveOrder(o, nextStage(o.route, "approve")!, `✅ Кардар макетти WhatsApp'тан бекитти (${ver}-вариант)`))) return true;
+    await say(done);
+    await toManagers(o, `✅ №${o.id} · ${o.client}\nКардар макетти бекитти (${ver}-вариант)`);
+    await notifyStage(o.id);
+  } else {
+    await sql`UPDATE orders SET fix_at = now() WHERE id = ${o.id} AND stage = 'approve'`;
+    await logEvent(o.id, `Кардар «Оңдоо керек» басты (${ver}-вариант)`);
+    await say("Эмнени өзгөртүү керек? Ушул жерге жазыңыз, сүрөт же үн билдирүү жиберсеңиз да болот.");
+    await toManagers(o, `✏️ №${o.id} · ${o.client}\nКардар макетти оңдотууну сурады, эмнени экенин жазып жатат`);
+  }
+  return true;
+}
+
+/** Кардардын кадимки билдирүүсү макетке тиешелүү болсо, дизайнерге же менеджерге жеткирет. true — AI жооп бербейт. */
+export async function clientSays(c: Contact, text: string, fileId?: number): Promise<boolean> {
+  const [r] = await sql<{ id: number; fix: boolean }[]>`
+    SELECT id, fix_at IS NOT NULL AS fix FROM orders
+    WHERE (contact_id = ${c.id} OR phone = ${c.wa_id})
+      AND ((stage = 'approve' AND (fix_at > now() - interval '3 days' OR sent_ver = ver))
+        OR (stage = 'design' AND fix_at > now() - interval '10 minutes'))
+    ORDER BY fix_at DESC NULLS LAST, sent_at DESC NULLS LAST LIMIT 1`;
+  const o = r && (await getOrder(r.id));
+  if (!o) return false;
+  if (!r.fix) {
+    await toManagers(o, `💬 №${o.id} · ${o.client}\nМакетке баскыч баспай, сөз менен жооп берди:\n${text.slice(0, 500)}`);
+    return false;
+  }
+  if (fileId) await attachFile(o.id, fileId, "ref", "Кардар");
+  await logEvent(o.id, `Кардар: ${text.slice(0, 1000)}`, "note");
+  if (o.stage === "approve" && (await moveOrder(o, "design", "Кардар макетти оңдотууну сурады"))) {
+    // Кардар дагы кошумчалап жазышы мүмкүн: 10 мүнөт ичиндегиси да ушул заказга түшөт
+    await sql`UPDATE orders SET fix_at = now() WHERE id = ${o.id} AND stage = 'design'`;
+    const t = "Рахмат, дизайнерге өткөрдүм. Жаңы макет даяр болгондо жиберебиз.";
+    await sayToClient(c.wa_id, t, () => sendText(c.wa_id, t), o.id);
+    await notifyStage(o.id, `✏️ Кардар оңдоону сурады: ${text.slice(0, 300)}`);
+    return true;
+  }
+  for (const s of await teamOf("design"))
+    if (await windowOpen(s.wa_id)) await track(await sendText(s.wa_id, `✏️ №${o.id}, кардар кошумчалады: ${text.slice(0, 500)}`), o.id, s.name);
+  return false;
 }

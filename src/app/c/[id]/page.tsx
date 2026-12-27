@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { sql, getHistory, type Contact } from "@/lib/db";
+import { contactFiles } from "@/lib/files";
 import ContactList from "@/components/ContactList";
 import AutoRefresh from "@/components/AutoRefresh";
 import Bubbles from "@/components/Bubbles";
@@ -16,6 +17,7 @@ export default async function Conversation({ params }: PageProps<"/c/[id]">) {
   if (!c) notFound();
   await sql`UPDATE contacts SET unread = 0 WHERE id = ${id}`;
   const messages = await getHistory(id, 200);
+  const files = await contactFiles(id, 200);
   const windowOpen = c.window_open;
 
   return (
@@ -46,7 +48,7 @@ export default async function Conversation({ params }: PageProps<"/c/[id]">) {
 
         <div className="flex-1 flex min-h-0">
           <div className="flex-1 overflow-y-auto p-5 bg-[#efeae2]">
-            <Bubbles messages={messages} />
+            <Bubbles messages={messages} files={files} />
           </div>
           <aside className="w-72 shrink-0 border-l border-slate-200 bg-white p-4 text-sm space-y-4 overflow-y-auto">
             <div>

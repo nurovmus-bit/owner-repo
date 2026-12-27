@@ -2,7 +2,8 @@ import { sql, upsertContact, saveMessage, getSetting, setSetting, addKnown, remo
 import { notifyManagers, escapeHtml, adminUrl } from "./telegram";
 import { TEST_WA } from "./whatsapp";
 import { markReadWithTyping, type InboundEvent } from "./whatsapp";
-import { handleStaffMessage, markMsgFailed, staffByPhone } from "./orders";
+import { storeInbound } from "./files";
+import { clientSays, handleClientAction, handleStaffMessage, markMsgFailed, staffByPhone } from "./orders";
 import { replyWithAI, transcribeVoice, checkPersonalWhileOff } from "./ai";
 
 const DEBOUNCE_MS = Number(process.env.REPLY_DEBOUNCE_MS ?? 10000);
@@ -59,15 +60,29 @@ export async function handleEvents(events: InboundEvent[]) {
         }
       } else if (e.type === "image") {
         body = `🖼 [сүрөт] ${e.text}`.trim();
+      } else if (e.type === "document") {
+        body = `📎 [файл] ${e.fileName ?? ""} ${e.text}`.replace(/\s+/g, " ").trim();
       }
       const saved = await saveMessage({
         contactId: c.id, direction: "in", sender: "customer", type: e.type, body, waMessageId: e.messageId,
       });
       if (!saved) continue; // дубликат webhook
+      let fileId: number | undefined;
+      if ((e.type === "image" || e.type === "document") && e.mediaId && c.status !== "personal") {
+        try {
+          fileId = await storeInbound({ contactId: c.id, messageId: saved.id, mediaId: e.mediaId, name: e.fileName });
+        } catch (err) {
+          console.error("Файлды сактоо катасы:", err);
+          await saveMessage({ contactId: c.id, direction: "out", sender: "system", body: "⚠ Файл сакталган жок, телефондогу WhatsApp'тан караңыз" });
+        }
+      }
+      // Макет боюнча кардардын баскычы же оңдоосу
+      if (e.action && (await handleClientAction(c, e.action))) continue;
+      if (await clientSays(c, body, fileId)) continue;
       // Цехтин кызматкери — кардар эмес: AI жооп бербейт, баскычтары заказдарды жылдырат
       const staff = await staffByPhone(e.waId);
       if (staff) {
-        await handleStaffMessage(staff, { action: e.action, replyTo: e.replyTo, text: e.type === "other" ? "" : body });
+        await handleStaffMessage(staff, { action: e.action, replyTo: e.replyTo, fileId, text: e.type === "other" ? "" : e.type === "text" || e.type === "audio" ? body : e.text });
         continue;
       }
       await notifyIfFirst(c.id, c.wa_id, c.name ?? e.name ?? null, body);
