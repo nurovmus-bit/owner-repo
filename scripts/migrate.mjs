@@ -3,6 +3,11 @@
 import pg from "pg";
 import { readFileSync } from "node:fs";
 
+// Preview да чыныгы базага туташкан: бутактын схемасы production'го чыкмайынча базага тийбесин
+if (process.env.VERCEL_ENV === "preview") {
+  console.log("ℹ Preview build — миграция өткөрүлүп жиберилди");
+  process.exit(0);
+}
 const url = process.env.DATABASE_URL_UNPOOLED ?? process.env.DATABASE_URL;
 if (!url) {
   console.warn("⚠ DATABASE_URL жок — миграция өткөрүлүп жиберилди");
