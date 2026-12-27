@@ -2,6 +2,8 @@ import Link from "next/link";
 import AutoRefresh from "@/components/AutoRefresh";
 import { DueTag, PayTag } from "@/components/OrderTags";
 import { listOrders } from "@/lib/orders";
+import { listOpenDrafts } from "@/lib/drafts";
+import { dismissDraft } from "./actions";
 import { STAGES, WORK, daysTo, dm, som } from "@/lib/stages";
 import { FIRST_NUDGE, workMinutes } from "@/lib/worktime";
 
@@ -9,7 +11,7 @@ export const dynamic = "force-dynamic";
 
 export default async function Orders({ searchParams }: { searchParams: Promise<{ q?: string; view?: string }> }) {
   const { q = "", view } = await searchParams;
-  const all = await listOrders();
+  const [all, drafts] = await Promise.all([listOrders(), listOpenDrafts()]);
   const active = all.filter((o) => o.stage !== "done");
   const debts = all.filter((o) => o.stage === "done" && o.paid < o.total).sort((a, b) => (a.debt_due ?? "") < (b.debt_due ?? "") ? -1 : 1);
   const left = (l: typeof all) => l.reduce((s, o) => s + o.total - o.paid, 0);
@@ -30,6 +32,29 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
           </form>
         )}
       </div>
+      {drafts.length > 0 && view !== "debt" && !q && (
+        <section className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 space-y-2">
+          <h2 className="font-bold text-sm">📦 Боттон келген заказдар · {drafts.length}</h2>
+          <ul className="flex gap-2 overflow-x-auto pb-1">
+            {drafts.map((d) => (
+              <li key={d.id} className="w-72 shrink-0 bg-white rounded-lg border p-3 text-sm space-y-1">
+                <div className="font-semibold truncate">{d.client}</div>
+                <div className="truncate">{d.what}</div>
+                <div className="text-slate-500 text-xs">
+                  {d.qty}{d.due ? ` · ${dm(d.due)} чейин` : ""}{d.total ? ` · ${som(d.total)}` : ""}
+                </div>
+                <div className="flex gap-2 pt-1">
+                  <Link href={`/orders/new?draft=${d.id}`} className="flex-1 min-h-10 flex items-center justify-center rounded-lg bg-emerald-700 text-white font-semibold">Заказ ачуу</Link>
+                  <Link href={`/c/${d.contact_id}`} className="min-h-10 flex items-center rounded-lg border px-3">Чат</Link>
+                  <form action={dismissDraft.bind(null, d.id)}>
+                    <button className="min-h-10 rounded-lg border px-3 text-slate-500" title="Керек эмес">✕</button>
+                  </form>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
         <span><b className="text-lg">{active.length}</b> иште</span>
         <span className={late ? "text-red-700" : ""}><b className="text-lg">{late}</b> кечикти</span>

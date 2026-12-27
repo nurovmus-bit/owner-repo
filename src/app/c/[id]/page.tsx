@@ -1,3 +1,4 @@
+import { openDraftFor } from "@/lib/drafts";
 import { notFound } from "next/navigation";
 import { sql, getHistory, type Contact } from "@/lib/db";
 import { contactFiles } from "@/lib/files";
@@ -17,6 +18,7 @@ export default async function Conversation({ params }: PageProps<"/c/[id]">) {
   if (!c) notFound();
   await sql`UPDATE contacts SET unread = 0 WHERE id = ${id}`;
   const messages = await getHistory(id, 200);
+  const draft = await openDraftFor(id).catch(() => undefined);
   const files = await contactFiles(id, 200);
   const windowOpen = c.window_open;
 
@@ -61,7 +63,9 @@ export default async function Conversation({ params }: PageProps<"/c/[id]">) {
                 <div>{c.handoff_reason}</div>
               </div>
             )}
-            <a href={`/orders/new?contact=${id}`} className="block text-center rounded-lg bg-emerald-600 text-white py-2 font-medium">📦 Заказ ачуу</a>
+            <a href={draft ? `/orders/new?draft=${draft.id}` : `/orders/new?contact=${id}`} className="block text-center rounded-lg bg-emerald-600 text-white py-2 font-medium">
+              📦 {draft ? "Боттун долбоорунан заказ ачуу" : "Заказ ачуу"}
+            </a>
             <form action={setStatus.bind(null, id)} className="space-y-2">
               <div className="text-xs uppercase text-slate-400">Жыйынтык</div>
               <select name="status" defaultValue={c.status} className="w-full border rounded-lg px-2 py-1.5">

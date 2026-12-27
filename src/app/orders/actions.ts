@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { sql } from "@/lib/db";
+import { closeDraft } from "@/lib/drafts";
 import { attachFile } from "@/lib/files";
 import { getOrder, logEvent, moveOrder, notifyStage, normPhone, sendDesign } from "@/lib/orders";
 import { WORK, buildRoute, dayPlus, nextStage, prevStage, som, stageLabel, type Stage } from "@/lib/stages";
@@ -32,14 +33,16 @@ export async function createOrder(f: FormData) {
     : !isDate(due) ? "Даяр боло турган күндү тандаңыз"
     : Number.isNaN(total) || Number.isNaN(paid) ? "Сумманы сан менен жазыңыз"
     : paid > total ? "Аванс баасынан көп болбойт" : "";
-  if (bad) redirect(`/orders/new?${contact ? `contact=${contact}&` : ""}msg=${encodeURIComponent(bad)}`);
+  const draft = Number(str(f, "draft")) || 0;
+  if (bad) redirect(`/orders/new?${draft ? `draft=${draft}&` : ""}${contact ? `contact=${contact}&` : ""}msg=${encodeURIComponent(bad)}`);
   const kind = str(f, "kind");
   const route = buildRoute({ design: f.get("design") === "on", cal: kind === "sub" || kind === "flag", sew: kind === "flag" });
   const [o] = await sql<{ id: number }[]>`
     INSERT INTO orders (contact_id, client, phone, what, qty, route, due, total, paid)
     VALUES (${contact}, ${client}, ${normPhone(str(f, "phone"))}, ${what}, ${qty}, ${route}, ${due}, ${total}, ${paid})
     RETURNING id`;
-  await logEvent(o.id, "Заказ ачылды");
+  await logEvent(o.id, draft ? "Заказ ачылды (боттун долбоорунан)" : "Заказ ачылды");
+  if (draft) await closeDraft(draft, "used", o.id);
   await attachPicked(o.id, contact, f);
   if (paid) await logEvent(o.id, `Аванс: ${som(paid)}`, "money");
   show(o.id);
@@ -113,4 +116,10 @@ export async function detachFile(id: number, fileId: number) {
   const r = await sql`DELETE FROM order_files WHERE order_id = ${id} AND file_id = ${fileId} RETURNING file_id`;
   if (r.length) await logEvent(id, "Менеджер бир файлды алып салды");
   show(id);
+}
+
+/** Боттун заказ долбоорун керексиз деп өчүрүү. */
+export async function dismissDraft(id: number) {
+  await closeDraft(id, "dismissed");
+  revalidatePath("/orders");
 }

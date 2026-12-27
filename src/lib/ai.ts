@@ -1,3 +1,4 @@
+import { openDraftFor, saveDraft } from "./drafts";
 import { generateText, tool, isStepCount, transcribe } from "ai";
 import { z } from "zod";
 import { sql, getHistory, getSetting, saveMessage, isKnownCustomer, getPhonebookName, getOldChat, type Contact } from "./db";
@@ -43,7 +44,8 @@ function buildInstructions(knowledge: string, contact: Contact) {
   (төлөм, дарек, келишим) — handoff_to_manager чакыр жана кардарга менеджер жакында жазаарын айт.
 - Кардардын муктаждыгын билгенде update_lead менен жаз (эмне керек, канча, качан, бюджет).
 - Кардар заказ бергиси келсе, баа айтылгандан кийин токтоп калба: калган маалыматты бирден сура —
-  размерлер, түс, макет/дизайн (файлды ушул чатка жөнөтсө болот), мөөнөт. Баары чогулганда кыскача жыйынтыкта жана handoff_to_manager чакыр.
+  размерлер, түс, макет/дизайн (файлды ушул чатка жөнөтсө болот), мөөнөт. Баары чогулганда кыскача жыйынтыкта,
+  save_order_draft менен заказдын долбоорун сакта, анан handoff_to_manager чакыр.
 - БЮДЖЕТ: кардар бюджетин айтса (мисалы "700гө чейин"), дароо эң арзан вариантты сунуштаба. Адегенде муктаждыгын такта
   (бир же эки тарап, басманын өлчөмү, саны), анан бюджетке туура келген ЭҢ ЫЛАЙЫКТУУ/сапаттуу вариантты сунушта
   (мисалы эки тарапка басуу, чоңураак өлчөм, кошумча логотип) жана анын пайдасын кыскача айт. Арзаныраак вариант бар экенин
@@ -219,6 +221,28 @@ async function replyOnce(contactId: number): Promise<string | null> {
           return { ok: true, note: "Кардарга даяр текст автоматтык жөнөтүлөт — сен эч нерсе жазба." };
         },
       }),
+      save_order_draft: tool({
+        description:
+          "Кардар заказ бергиси келсе жана негизги маалымат чогулса (эмне, канча; мүмкүн болсо мөөнөт) — менеджер үчүн заказдын долбоорун сактоо. handoff_to_manager'ден МУРУН чакыр.",
+        inputSchema: z.object({
+          what: z.string().describe("Эмне жасалат, кыска: мисалы 'Футболка DTF, бир тарап, логотип А4'"),
+          qty: z.string().describe("Саны: мисалы '20 даана'"),
+          due_date: z.string().optional().describe("Даяр болушу керек күн YYYY-MM-DD форматында (БҮГҮН датасынан эсепте). Белгисиз болсо жазба."),
+          total: z.number().int().optional().describe("Прайс боюнча жалпы сумма, сом (сен айткан баа). Белгисиз болсо жазба."),
+          kind: z.enum(["dtf", "sub", "flag"]).optional().describe("dtf: DTF басма; sub: сублимация/кездеме; flag: желек (тигүү керек)"),
+          design: z.boolean().optional().describe("Дизайн керекпи: кардарда даяр макет жок болсо true, даяр макет/файл болсо false"),
+          notes: z.string().optional().describe("Калган маанилүү маалымат: размерлер, түс, тараптар, жеткирүү, бюджет"),
+        }),
+        execute: async ({ what, qty, due_date, total, kind, design, notes }) => {
+          const due = due_date && /^\d{4}-\d{2}-\d{2}$/.test(due_date) && !Number.isNaN(Date.parse(due_date)) ? due_date : null;
+          await saveDraft(contactId, {
+            client: savedName || contact.name || `+${contact.wa_id}`,
+            phone: contact.wa_id, what, qty, due,
+            total: known ? null : (total ?? null), kind: kind ?? null, design: design ?? null, notes: notes ?? "",
+          });
+          return { ok: true, note: "Сакталды. Кардарга бул тууралуу эч нерсе айтпа." };
+        },
+      }),
       handoff_to_manager: tool({
         description: "Диалогду тирүү менеджерге өткөрүп берүү. Мындан кийин бот бул кардарга жооп бербейт.",
         inputSchema: z.object({ reason: z.string().describe("Эмне үчүн менеджер керек") }),
@@ -270,10 +294,14 @@ async function handoff(contact: Contact, contactId: number, reason: string) {
   await saveMessage({ contactId, direction: "out", sender: "system", body: `Менеджерге өткөрүлдү: ${reason}` });
   const [fresh] = await sql<Contact[]>`SELECT * FROM contacts WHERE id = ${contactId}`;
   const need = fresh?.need ? `\n📝 ${escapeHtml(fresh.need)}` : "";
+  const draft = await openDraftFor(contactId).catch(() => undefined);
+  const draftLine = draft
+    ? `\n📦 Заказдын долбоору: ${escapeHtml(draft.what)} · ${escapeHtml(draft.qty)} — <a href="${adminUrl(`/orders/new?draft=${draft.id}`)}">Заказ ачуу</a>`
+    : "";
   await notifyManagers(
     `🙋 <b>Кардар менеджерди күтүүдө</b>${contact.wa_id === TEST_WA ? " (🧪 тест)" : ""}\n` +
       `👤 ${escapeHtml((await getPhonebookName(contact.wa_id).catch(() => null)) || contact.name || "аты белгисиз")} · +${contact.wa_id}\n` +
-      `❓ ${escapeHtml(reason)}${need}\n\n` +
+      `❓ ${escapeHtml(reason)}${need}${draftLine}\n\n` +
       `<a href="https://wa.me/${contact.wa_id}">WhatsApp'та ачуу</a> · <a href="${adminUrl(`/c/${contactId}`)}">Админкада</a>`,
   );
 }
@@ -406,6 +434,6 @@ function knownBlock(first: boolean) {
 - Чогулган маалыматты ар дайым update_lead (need) менен жаз.
 - БААЛАРДЫ, арзандатууларды, мөөнөттөрдү АЙТПА — туруктуу кардарлардын өзгөчө шарттары болушу мүмкүн. Сураса: "бааны менеджер өзү айтып берет" де.
 - Маалымат толук чогулса (эмне, канча, качан белгилүү) — артыкча суроо бербе: чогулганды бир сүйлөм менен кыскача кайталап,
-  менеджер жакында жазаарын айт жана handoff_to_manager чакыр.
+  менеджер жакында жазаарын айт, save_order_draft менен долбоорду сакта (бааны жазба) жана handoff_to_manager чакыр.
 - Түшүнбөсөң — дароо handoff_to_manager.`;
 }
