@@ -4,9 +4,9 @@ import { usePathname } from "next/navigation";
 
 /** Админ панелинин каркасы. Цехтин жеке барактарында (/w/…) меню көрсөтүлбөйт. */
 export default function Shell({ nav, children }: { nav: { href: string; label: string }[]; children: React.ReactNode }) {
-  if (usePathname().startsWith("/w/")) return <main className="min-h-full">{children}</main>;
+  if (usePathname().startsWith("/w/")) return <main className="min-h-full bg-slate-100 text-slate-900 [color-scheme:light]">{children}</main>;
   return (
-    <div className="h-full flex flex-col md:flex-row">
+    <div className="h-full flex flex-col md:flex-row bg-slate-100 text-slate-900 [color-scheme:light]">
       <aside className="md:w-56 shrink-0 bg-emerald-900 text-emerald-50 flex flex-col">
         <div className="hidden md:block px-5 py-5 border-b border-emerald-800">
           <div className="text-lg font-bold">Panurtex</div>
