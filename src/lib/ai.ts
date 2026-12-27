@@ -128,8 +128,8 @@ async function replyOnce(contactId: number): Promise<string | null> {
 
   const messages = messages_(history);
 
-  // Менеджер ушул кардар менен азыр жандуу сүйлөшүп жатса — бот кийлигишпейт
-  const quietMin = Number(await getSetting("manager_quiet_min", "15")) || 15;
+  // Менеджер ушул кардарга акыркы 12 саатта телефондон жазган болсо — сүйлөшүүнү ал жүргүзөт, бот кийлигишпейт
+  const quietMin = Number(await getSetting("manager_quiet_min_v2", "720")) || 720; // 12 саат
   const lastManager = history.findLast((m) => m.sender === "manager");
   if (lastManager && Date.now() - new Date(lastManager.created_at).getTime() < quietMin * 60_000) return null;
 
