@@ -320,6 +320,8 @@ export async function checkPersonalWhileOff(contactId: number): Promise<void> {
 
 /** Акыркы билдирүүлөр ээсине жеке (үй-бүлөлүк/достук) кайрылуубу — өзүнчө кыска текшерүү. */
 async function isPersonalMessage(history: Hist, savedName: string | null, waId: string): Promise<boolean> {
+  // Телефондо контакт катары сакталбаган номер эч качан "жеке" деп эсептелбейт (жаңылыш жеке номер бербеш үчүн)
+  if (!savedName) return false;
   const old = await getOldChat(waId, 30).catch(() => []);
   const oldText = old.length
     ? old.map((m) => `${m.from_me ? "Ээси" : "Ал"}: ${m.body.slice(0, 200)}`).join("\n")
