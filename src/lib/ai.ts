@@ -163,6 +163,10 @@ async function replyOnce(contactId: number): Promise<string | null> {
   const aiReplies = history.filter(
     (m) => m.sender === "ai" && new Date(m.created_at).getTime() > sessionStart,
   ).length;
+  // Тааныш киши ээси менен (телефон чалуу же мурунку чат аркылуу) сүйлөшүүнү улантып жатса — бот кийлигишпейт.
+  // Бот бул сүйлөшүүдө азырынча жазбаган болсо гана текшеребиз.
+  if (known && aiReplies === 0 && (await isContinuation(history, savedName))) return null;
+
   if (aiReplies >= maxReplies) {
     await handoff(contact, contactId, `Бот ${maxReplies} жолу жооп берди, кардар дагы жазды — менеджер улантсын`);
     return null;
@@ -316,6 +320,24 @@ export async function checkPersonalWhileOff(contactId: number): Promise<void> {
   if (!reply) return;
   const waId = await sendText(contact.wa_id, reply);
   await saveMessage({ contactId, direction: "out", sender: "ai", body: reply, waMessageId: waId, status: "sent" });
+}
+
+/**
+ * Тааныш кишинин билдирүүсү ээси менен болгон сүйлөшүүнүн (телефон чалуу, мурунку чат) УЛАНДЫСЫБЫ,
+ * же ботко жооп бере ала турган ЖАҢЫ сурообу.
+ */
+async function isContinuation(history: Hist, savedName: string | null): Promise<boolean> {
+  const { text } = await generateText({
+    model: AI_MODEL,
+    instructions: `Бул басмакананын (Пануртекс) WhatsApp номери. Жазган киши ээсине тааныш${savedName ? ` (телефондо "${savedName}" деп сакталган)` : ""}.
+Ээси аны менен көп учурда телефон аркылуу сүйлөшөт — чалуулар бул чатта КӨРҮНБӨЙТ.
+Кардардын акыркы билдирүү(лөр)ү мурунку сүйлөшүүнүн УЛАНДЫСЫБЫ? Мисалы: контекстсиз сан ("580шт", "7500"), "жетпейт экен",
+"макул", "бүттүбү", "качан даяр", "алып кетем", "төлөдүм", "жиберейинби", мурун талкууланган заказга шилтеме, ээсинин жообун күтүү.
+Же бул ЖАҢЫ суроо (салам + кызмат/баа тууралуу суроо, жаңы заказ, "футболкага басып бересизби?") — бот жооп бере алат?
+Бир гана сөз менен жооп бер: CONTINUATION же NEW. Шектенсең — CONTINUATION.`,
+    messages: messages_(history).slice(-8),
+  });
+  return /CONTINUATION/i.test(text);
 }
 
 /** Акыркы билдирүүлөр ээсине жеке (үй-бүлөлүк/достук) кайрылуубу — өзүнчө кыска текшерүү. */
