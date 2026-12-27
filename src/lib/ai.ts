@@ -86,7 +86,38 @@ export async function transcribeVoice(mediaId: string): Promise<string> {
  * Кардардын акыркы билдирүүлөрүнө AI жооп даярдап, WhatsAppка жөнөтөт.
  * Кайтарат: жөнөтүлгөн текст же null.
  */
+let lockColReady: Promise<unknown> | null = null;
+
+/**
+ * Бир кардарга бир убакта бир гана жооп даярдалат: кардар катары менен бир нече билдирүү (текст + сүрөттөр)
+ * жөнөтсө, ар бири өзүнчө жооп жаратпасын. Жооп бүткөндө, ошол убакта жаңы билдирүү келген болсо — дагы бир жолу карайт.
+ */
 export async function replyWithAI(contactId: number): Promise<string | null> {
+  lockColReady ??= sql`ALTER TABLE contacts ADD COLUMN IF NOT EXISTS replying_until TIMESTAMPTZ`;
+  await lockColReady;
+  const claimed = await sql<{ id: number }[]>`
+    UPDATE contacts SET replying_until = now() + interval '90 seconds'
+    WHERE id = ${contactId} AND (replying_until IS NULL OR replying_until < now()) RETURNING id`;
+  if (claimed.length === 0) return null; // башка процесс азыр ушул кардарга жооп даярдап жатат
+  try {
+    let result: string | null = null;
+    for (let i = 0; i < 2; i++) {
+      const [before] = await sql<{ id: number }[]>`
+        SELECT id FROM messages WHERE contact_id = ${contactId} AND direction = 'in'
+        ORDER BY created_at DESC, id DESC LIMIT 1`;
+      result = (await replyOnce(contactId)) ?? result;
+      const [after] = await sql<{ id: number }[]>`
+        SELECT id FROM messages WHERE contact_id = ${contactId} AND direction = 'in'
+        ORDER BY created_at DESC, id DESC LIMIT 1`;
+      if (!after || after.id === before?.id) break; // жооп даярдалып жатканда жаңы билдирүү келген жок
+    }
+    return result;
+  } finally {
+    await sql`UPDATE contacts SET replying_until = NULL WHERE id = ${contactId}`;
+  }
+}
+
+async function replyOnce(contactId: number): Promise<string | null> {
   const [contact] = await sql<Contact[]>`SELECT * FROM contacts WHERE id = ${contactId}`;
   if (!contact || !contact.ai_enabled) return null;
   if ((await getSetting("bot_enabled", "true")) !== "true") return null;
