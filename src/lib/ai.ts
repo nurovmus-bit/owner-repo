@@ -262,7 +262,7 @@ async function handoff(contact: Contact, contactId: number, reason: string) {
   const need = fresh?.need ? `\n📝 ${escapeHtml(fresh.need)}` : "";
   await notifyManagers(
     `🙋 <b>Кардар менеджерди күтүүдө</b>${contact.wa_id === TEST_WA ? " (🧪 тест)" : ""}\n` +
-      `👤 ${escapeHtml(contact.name ?? "аты белгисиз")} · +${contact.wa_id}\n` +
+      `👤 ${escapeHtml((await getPhonebookName(contact.wa_id).catch(() => null)) || contact.name || "аты белгисиз")} · +${contact.wa_id}\n` +
       `❓ ${escapeHtml(reason)}${need}\n\n` +
       `<a href="https://wa.me/${contact.wa_id}">WhatsApp'та ачуу</a> · <a href="${adminUrl(`/c/${contactId}`)}">Админкада</a>`,
   );

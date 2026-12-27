@@ -10,8 +10,8 @@ export const dynamic = "force-dynamic";
 
 export default async function Conversation({ params }: PageProps<"/c/[id]">) {
   const id = Number((await params).id);
-  const [c] = await sql<(Contact & { window_open: boolean })[]>`
-    SELECT *, (last_inbound_at > now() - interval '24 hours') IS TRUE AS window_open
+  const [c] = await sql<(Contact & { window_open: boolean; saved_name: string | null })[]>`
+    SELECT *, (SELECT name FROM phonebook p WHERE p.wa_id = contacts.wa_id) AS saved_name, (last_inbound_at > now() - interval '24 hours') IS TRUE AS window_open
     FROM contacts WHERE id = ${id}`;
   if (!c) notFound();
   await sql`UPDATE contacts SET unread = 0 WHERE id = ${id}`;
@@ -25,7 +25,12 @@ export default async function Conversation({ params }: PageProps<"/c/[id]">) {
       <section className="flex-1 flex flex-col min-w-0">
         <header className="bg-white border-b border-slate-200 px-5 py-3 flex items-center gap-4">
           <div className="min-w-0">
-            <div className="font-semibold">{c.name ?? "Аты белгисиз"}</div>
+            <div className="font-semibold">
+              {c.saved_name || c.name || "Аты белгисиз"}
+              {c.saved_name && c.name && c.name !== c.saved_name && (
+                <span className="ml-2 text-xs font-normal text-slate-400">WhatsApp: {c.name}</span>
+              )}
+            </div>
             <a href={`https://wa.me/${c.wa_id}`} target="_blank" className="text-xs text-emerald-700">+{c.wa_id}</a>
           </div>
           <span className={`text-xs rounded-full px-2 py-0.5 ${STATUS[c.status].cls}`}>{STATUS[c.status].label}</span>

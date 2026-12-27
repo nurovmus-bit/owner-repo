@@ -3,8 +3,9 @@ import { sql, type Contact } from "@/lib/db";
 import { STATUS, fmtTime } from "./labels";
 
 export default async function ContactList({ activeId }: { activeId?: number }) {
-  const contacts = await sql<(Contact & { last_body: string | null })[]>`
-    SELECT c.*, (SELECT body FROM messages m WHERE m.contact_id = c.id AND m.sender <> 'system'
+  const contacts = await sql<(Contact & { last_body: string | null; saved_name: string | null })[]>`
+    SELECT c.*, (SELECT name FROM phonebook p WHERE p.wa_id = c.wa_id) AS saved_name,
+                (SELECT body FROM messages m WHERE m.contact_id = c.id AND m.sender <> 'system'
                  ORDER BY created_at DESC, id DESC LIMIT 1) AS last_body
     FROM contacts c ORDER BY last_message_at DESC LIMIT 200`;
   return (
@@ -19,7 +20,7 @@ export default async function ContactList({ activeId }: { activeId?: number }) {
           <Link key={c.id} href={`/c/${c.id}`}
             className={`block px-4 py-3 border-b border-slate-100 hover:bg-slate-50 ${activeId === c.id ? "bg-emerald-50" : ""}`}>
             <div className="flex items-center justify-between gap-2">
-              <span className="font-medium truncate">{c.name ?? `+${c.wa_id}`}</span>
+              <span className="font-medium truncate">{c.saved_name || c.name || `+${c.wa_id}`}</span>
               <span className="text-[11px] text-slate-400 shrink-0">{fmtTime(c.last_message_at)}</span>
             </div>
             <div className="text-sm text-slate-500 truncate">{c.last_body ?? "—"}</div>
