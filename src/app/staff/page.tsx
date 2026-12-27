@@ -38,8 +38,8 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
         ))}
         <form action={createTemplates} className={box}>
           <h2 className="font-bold text-lg">WhatsApp шаблондору</h2>
-          <p>Кызматкер же кардар ботко 24 саат жазбаса, кабар Meta бекиткен шаблон менен гана кетет. Бир жолу басыңыз; Meta текшергенден кийин абалын «Шаблондор» бөлүмүнөн көрөсүз.</p>
-          <SubmitButton plain>Эки шаблонду бекитүүгө жөнөтүү</SubmitButton>
+          <p>Кызматкер же кардар ботко 24 саат жазбаса, кабар Meta бекиткен шаблон менен гана кетет. Баскычты басыңыз (бар болгондору кайталанбайт); Meta текшергенден кийин абалын «Шаблондор» бөлүмүнөн көрөсүз.</p>
+          <SubmitButton plain>Шаблондорду бекитүүгө жөнөтүү</SubmitButton>
         </form>
       </div>
     </div>

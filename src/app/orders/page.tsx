@@ -3,6 +3,7 @@ import AutoRefresh from "@/components/AutoRefresh";
 import { DueTag, PayTag } from "@/components/OrderTags";
 import { listOrders } from "@/lib/orders";
 import { STAGES, WORK, daysTo, dm, som } from "@/lib/stages";
+import { FIRST_NUDGE, workMinutes } from "@/lib/worktime";
 
 export const dynamic = "force-dynamic";
 
@@ -59,15 +60,18 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
                 <h2 className="flex justify-between text-sm font-bold px-1"><span>{s.label}</span><span>{list.length}</span></h2>
                 <p className="text-xs text-slate-500 px-1 pb-2">{s.who}</p>
                 <div className="overflow-y-auto space-y-2">
-                  {list.map((o) => (
-                    <Link key={o.id} href={`/orders/${o.id}`} className="block bg-white rounded-lg border p-3 space-y-2 hover:border-emerald-600">
+                  {list.map((o) => {
+                    const stuck = Boolean(WORK[s.key]) && !o.taken_by && workMinutes(o.stage_at) >= FIRST_NUDGE;
+                    return (
+                    <Link key={o.id} href={`/orders/${o.id}`} className={`block rounded-lg border p-3 space-y-2 ${stuck ? "bg-red-50 border-2 border-red-600" : "bg-white hover:border-emerald-600"}`}>
                       <span className="block text-xs text-slate-500">№{o.id}</span>
                       <b className="block">{o.client}</b>
                       <span className="block text-sm text-slate-600">{o.what}, {o.qty}</span>
                       <span className="flex flex-wrap gap-1"><DueTag o={o} /><PayTag o={o} /></span>
-                      {WORK[s.key] && <span className="block text-xs text-slate-500">{o.taken_name ? `${o.taken_name} иштеп жатат` : "Кабыл алына элек"}</span>}
+                      {WORK[s.key] && <span className={`block text-xs ${stuck ? "text-red-700 font-bold" : "text-slate-500"}`}>{o.taken_name ? `${o.taken_name} иштеп жатат` : "Кабыл алына элек"}</span>}
                     </Link>
-                  ))}
+                    );
+                  })}
                 </div>
               </section>
             );

@@ -9,11 +9,13 @@ export type Order = {
   id: number; contact_id: number | null; client: string; phone: string; what: string; qty: string;
   route: Stage[]; stage: Stage; taken_by: number | null; taken_name: string | null;
   due: string; total: number; paid: number; debt_due: string | null;
+  stage_at: Date; nudges: number;
 };
 export type OrderEvent = { id: number; kind: string; body: string; created_at: Date };
 
 export const TPL_JOB = "staff_new_job";
 export const TPL_READY = "client_order_ready";
+export const TPL_ALERT = "order_alert";
 export const TPL_LANG = "ky_KG";
 
 export const listOrders = () => sql<Order[]>`
@@ -58,7 +60,7 @@ export function normPhone(raw: string): string {
 /** Этапты которот; абалы өзгөрүп калган болсо false. Кабар жөнөтпөйт — ал үчүн notifyStage. */
 export async function moveOrder(o: Order, to: Stage, note: string): Promise<boolean> {
   const rows = await sql`
-    UPDATE orders SET stage = ${to}, taken_by = NULL,
+    UPDATE orders SET stage = ${to}, taken_by = NULL, stage_at = now(), nudges = 0,
       done_at = CASE WHEN ${to} = 'done' THEN now() ELSE NULL END,
       debt_due = CASE WHEN ${to} = 'done' THEN debt_due ELSE NULL END
     WHERE id = ${o.id} AND stage = ${o.stage} RETURNING id`;
@@ -115,16 +117,58 @@ const track = (msgId: string, orderId: number, recipient: string) =>
       ON CONFLICT DO NOTHING`;
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-async function toManagers(o: Order, text: string) {
-  await notifyManagers(`${escapeHtml(text)}\n<a href="${adminUrl(`/orders/${o.id}`)}">Заказды ачуу</a>`);
+/** short берилсе — шашылыш: Telegram да, ачык терезе да жок болсо, шаблон менен жөнөтүлөт. */
+export async function toManagers(o: Order | null, text: string, short?: string) {
+  const url = adminUrl(o ? `/orders/${o.id}` : "/orders");
+  let sent = await notifyManagers(`${escapeHtml(text)}\n<a href="${url}">${o ? "Заказды ачуу" : "Тактаны ачуу"}</a>`);
+  const viaTelegram = sent > 0;
   const list = await sql<Staff[]>`SELECT * FROM staff WHERE role = 'mgr' AND active`;
   for (const m of list) {
     try {
-      // Менеджердин терезеси жабык болсо Telegram жетиштүү: шаблон цех үчүн гана
-      if (await windowOpen(m.wa_id)) await track(await sendText(m.wa_id, `${text}\n${adminUrl(`/orders/${o.id}`)}`), o.id, m.name);
+      let msgId = "";
+      if (await windowOpen(m.wa_id)) msgId = await sendText(m.wa_id, `${text}\n${url}`);
+      else if (o && short && !viaTelegram)
+        msgId = await sendTemplateFull(m.wa_id, TPL_ALERT, TPL_LANG, [String(o.id), `${o.client}: ${o.what}, ${o.qty}`, short]);
+      if (!msgId) continue;
+      sent++;
+      if (o) await track(msgId, o.id, m.name);
     } catch (e) {
       console.error("[orders] менеджерге кабар:", errText(e));
     }
+  }
+  if (!sent && o) await logEvent(o.id, "⚠ Менеджерге кабар кеткен жок («Эскертмелер» бөлүмүнөн Telegram'ды текшериңиз)");
+}
+
+export const jobText = (o: Order) => `№${o.id} · ${o.client}\n${o.what}, ${o.qty}\nМөөнөтү: ${dueText(o.due)}`;
+export const teamOf = (stage: string) =>
+  sql<Staff[]>`SELECT * FROM staff WHERE role = ${stage} AND active ORDER BY id`;
+
+/** Кызматкерге иш жөнүндө кабар, «Кабыл алдым» баскычы менен. */
+export async function sendJob(o: Order, s: Staff, head: string) {
+  try {
+    const msgId = (await windowOpen(s.wa_id))
+      ? await sendButtons(s.wa_id, `${head}\n${jobText(o)}\n\n${staffUrl(s)}`, [{ id: `take:${o.id}`, title: "Кабыл алдым" }])
+      : await sendTemplateFull(s.wa_id, TPL_JOB, TPL_LANG, [String(o.id), `${o.what}, ${o.qty}`, dueText(o.due)], [
+          { type: "quick_reply", value: `take:${o.id}` },
+          { type: "url", value: s.token },
+        ]);
+    await track(msgId, o.id, s.name);
+  } catch (e) {
+    console.error(`[orders] №${o.id} → ${s.name}:`, errText(e));
+    await logEvent(o.id, `⚠ ${s.name}: WhatsApp кабары кеткен жок`);
+  }
+}
+
+/** Ишти алып койгон кызматкерге мөөнөт жөнүндө эскертме, «бүттү» баскычы менен. */
+export async function sendAlert(o: Order, s: Staff, head: string) {
+  try {
+    const msgId = (await windowOpen(s.wa_id))
+      ? await sendButtons(s.wa_id, `${head}\n${jobText(o)}\n\n${staffUrl(s)}`, [{ id: `done:${o.id}`, title: WORK[o.stage] ?? "Бүттү" }])
+      : await sendTemplateFull(s.wa_id, TPL_ALERT, TPL_LANG, [String(o.id), `${o.what}, ${o.qty}`, `мөөнөтү ${dueText(o.due)}`]);
+    await track(msgId, o.id, s.name);
+  } catch (e) {
+    console.error(`[orders] №${o.id} → ${s.name}:`, errText(e));
+    await logEvent(o.id, `⚠ ${s.name}: мөөнөт эскертмеси кеткен жок`);
   }
 }
 
@@ -132,29 +176,16 @@ async function toManagers(o: Order, text: string) {
 export async function notifyStage(id: number) {
   const o = await getOrder(id);
   if (!o) return;
-  const job = `№${o.id} · ${o.client}\n${o.what}, ${o.qty}\nМөөнөтү: ${dueText(o.due)}`;
+  const job = jobText(o);
   if (o.stage === "approve") return toManagers(o, `🎨 Макет даяр, кардарга көрсөтүңүз\n${job}`);
   if (o.stage === "ready") {
     await toManagers(o, `✅ Заказ даяр\n${job}\n${o.paid < o.total ? `Калганы: ${som(o.total - o.paid)}` : "Толук төлөнгөн"}`);
     return notifyClient(o);
   }
   if (!WORK[o.stage]) return;
-  const team = await sql<Staff[]>`SELECT * FROM staff WHERE role = ${o.stage} AND active ORDER BY id`;
+  const team = await teamOf(o.stage);
   if (!team.length) await logEvent(o.id, `⚠ «${stageLabel(o.stage)}» этабына кызматкер кошулган эмес, кабар кеткен жок`);
-  for (const s of team) {
-    try {
-      const msgId = (await windowOpen(s.wa_id))
-        ? await sendButtons(s.wa_id, `🆕 Жаңы иш\n${job}\n\n${staffUrl(s)}`, [{ id: `take:${o.id}`, title: "Кабыл алдым" }])
-        : await sendTemplateFull(s.wa_id, TPL_JOB, TPL_LANG, [String(o.id), `${o.what}, ${o.qty}`, dueText(o.due)], [
-            { type: "quick_reply", value: `take:${o.id}` },
-            { type: "url", value: s.token },
-          ]);
-      await track(msgId, o.id, s.name);
-    } catch (e) {
-      console.error(`[orders] №${o.id} → ${s.name}:`, errText(e));
-      await logEvent(o.id, `⚠ ${s.name}: WhatsApp кабары кеткен жок`);
-    }
-  }
+  for (const s of team) await sendJob(o, s, "🆕 Жаңы иш");
 }
 
 async function notifyClient(o: Order) {

@@ -79,3 +79,7 @@ CREATE TABLE IF NOT EXISTS order_msgs (
   order_id      BIGINT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
   recipient     TEXT NOT NULL
 );
+
+-- Эскертмелер: этапка качан келди жана канча жолу эскертилди
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS stage_at TIMESTAMPTZ NOT NULL DEFAULT now();
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS nudges INT NOT NULL DEFAULT 0;

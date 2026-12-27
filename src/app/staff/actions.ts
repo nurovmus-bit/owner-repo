@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { sql } from "@/lib/db";
-import { TPL_JOB, TPL_LANG, TPL_READY, newToken, normPhone } from "@/lib/orders";
+import { TPL_ALERT, TPL_JOB, TPL_LANG, TPL_READY, newToken, normPhone } from "@/lib/orders";
 import { ROLES } from "@/lib/stages";
 import { adminUrl } from "@/lib/telegram";
 import { getWaConfig, graph } from "@/lib/whatsapp";
@@ -23,7 +23,7 @@ export async function addStaff(f: FormData) {
 /** Кызматкер кетсе: шилтемеси дароо иштебей калат, алган иштери бошойт. */
 export async function removeStaff(id: number) {
   await sql`UPDATE staff SET active = false WHERE id = ${id}`;
-  await sql`UPDATE orders SET taken_by = NULL WHERE taken_by = ${id} AND stage <> 'done'`;
+  await sql`UPDATE orders SET taken_by = NULL, stage_at = now(), nudges = 0 WHERE taken_by = ${id} AND stage <> 'done'`;
   back("✅ Өчүрүлдү");
 }
 
@@ -32,7 +32,7 @@ export async function renewLink(id: number) {
   back("✅ Жаңы шилтеме түзүлдү, эскиси иштебейт");
 }
 
-/** Meta'га эки шаблонду бекитүүгө жөнөтөт: кызматкерге жаңы иш жана кардарга «даяр». */
+/** Meta'га шаблондорду бекитүүгө жөнөтөт: жаңы иш, кардарга «даяр», эскертме. Бар болгондорун кайра жөнөтпөйт. */
 export async function createTemplates() {
   const { wabaId, token } = await getWaConfig();
   if (!token || !wabaId) back("⚠ WhatsApp туташкан эмес (токен же WABA ID жок)");
@@ -53,9 +53,23 @@ export async function createTemplates() {
       components: [{ type: "BODY", text: "Саламатсызбы, {{1}}! №{{2}} заказыңыз даяр, алып кетсеңиз болот. Panurtex",
         example: { body_text: [["Айбек", "142"]] } }],
     },
+    {
+      name: TPL_ALERT, language: TPL_LANG, category: "UTILITY",
+      components: [{ type: "BODY", text: "Panurtex эскертмеси. Заказ №{{1}}: {{2}}. Абалы: {{3}}. Текшерип коюңуз.",
+        example: { body_text: [["142", "Желек 1 × 2 м, 5 даана", "Печать: 30 мүнөт кабыл алынган жок"]] } }],
+    },
   ];
   const out: string[] = [];
+  const have = new Map<string, string>();
+  try {
+    const r = await graph(`${wabaId}/message_templates?fields=name,status&limit=200`, undefined, "GET");
+    for (const t of r.data ?? []) have.set(t.name, t.status);
+  } catch { /* тизме алынбаса, Meta кайталанганын өзү четке кагат */ }
   for (const t of list) {
+    if (have.has(t.name)) {
+      out.push(`✓ ${t.name}: мурунтан бар, ${have.get(t.name)}`);
+      continue;
+    }
     try {
       const r = await graph(`${wabaId}/message_templates`, t);
       out.push(`✅ ${t.name}: ${r.status ?? "жөнөтүлдү"}`);

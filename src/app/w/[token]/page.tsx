@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import AutoRefresh from "@/components/AutoRefresh";
+import WorkClient from "@/components/WorkClient";
 import { DueTag } from "@/components/OrderTags";
 import { fmtTime } from "@/components/labels";
 import { getEvents, listOrders, staffByToken, type Order } from "@/lib/orders";
 import { ROLES, WORK, type Stage } from "@/lib/stages";
+import { isWorkTime } from "@/lib/worktime";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Менин иштерим · Panurtex", robots: "noindex", referrer: "no-referrer" };
@@ -64,6 +66,7 @@ export default async function Work({ params, searchParams }: {
     <div className="max-w-xl mx-auto p-4 space-y-6">
       <AutoRefresh ms={15000} />
       <header><h1 className="text-2xl font-bold">{s.name}</h1><p className="text-slate-600">{ROLES[s.role]}</p></header>
+      <WorkClient waiting={mine.filter((o) => !o.taken_by).map((o) => o.id)} open={isWorkTime()} />
       {msg && <p className="rounded-lg bg-amber-100 text-amber-900 px-3 py-2">{msg}</p>}
       {await group("Иштеп жатам", mine.filter((o) => o.taken_by === s.id), "Азыр колуңузда иш жок")}
       {await group("Кабыл алуу керек", mine.filter((o) => !o.taken_by), "Жаңы иш жок")}
