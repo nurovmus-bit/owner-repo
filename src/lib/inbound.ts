@@ -2,6 +2,7 @@ import { sql, upsertContact, saveMessage, getSetting, setSetting, addKnown, remo
 import { notifyManagers, escapeHtml, adminUrl } from "./telegram";
 import { TEST_WA } from "./whatsapp";
 import { markReadWithTyping, type InboundEvent } from "./whatsapp";
+import { handleStaffMessage, markMsgFailed, staffByPhone } from "./orders";
 import { replyWithAI, transcribeVoice, checkPersonalWhileOff } from "./ai";
 
 const DEBOUNCE_MS = Number(process.env.REPLY_DEBOUNCE_MS ?? 10000);
@@ -17,6 +18,7 @@ export async function handleEvents(events: InboundEvent[]) {
     try {
       if (e.kind === "status") {
         await sql`UPDATE messages SET status = ${e.status} WHERE wa_message_id = ${e.messageId}`;
+        if (e.status === "failed") await markMsgFailed(e.messageId);
         continue;
       }
 
@@ -62,6 +64,12 @@ export async function handleEvents(events: InboundEvent[]) {
         contactId: c.id, direction: "in", sender: "customer", type: e.type, body, waMessageId: e.messageId,
       });
       if (!saved) continue; // дубликат webhook
+      // Цехтин кызматкери — кардар эмес: AI жооп бербейт, баскычтары заказдарды жылдырат
+      const staff = await staffByPhone(e.waId);
+      if (staff) {
+        await handleStaffMessage(staff, { action: e.action, replyTo: e.replyTo, text: e.type === "other" ? "" : body });
+        continue;
+      }
       await notifyIfFirst(c.id, c.wa_id, c.name ?? e.name ?? null, body);
       await markReadWithTyping(e.messageId);
       if (c.ai_enabled) toReply.add(c.id);

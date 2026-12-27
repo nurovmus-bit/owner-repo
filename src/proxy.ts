@@ -2,6 +2,14 @@ import { NextResponse, type NextRequest } from "next/server";
 
 /** Админ панелин жөнөкөй сырсөз менен коргоо (ADMIN_PASSWORD). WhatsApp webhook жана юридикалык барактар ачык калат. */
 export function proxy(req: NextRequest) {
+  // Цехтин жеке шилтемелери: токен барактын өзүндө текшерилет. Баракка POST жабык —
+  // болбосо ал жерден админдин Server Action'дорун сырсөзсүз чакырса болот.
+  const path = req.nextUrl.pathname;
+  if (path.startsWith("/w/")) {
+    if (req.method === "GET" || req.method === "HEAD") return NextResponse.next();
+    if (req.method === "POST" && /^\/w\/[\w-]+\/act$/.test(path) && !req.headers.has("next-action")) return NextResponse.next();
+    return new NextResponse("Method not allowed", { status: 405 });
+  }
   const password = process.env.ADMIN_PASSWORD;
   if (!password) {
     // Локалдык иштеп чыгууда сырсөз жок болсо болот; Vercel'де болсо панель жабык турат

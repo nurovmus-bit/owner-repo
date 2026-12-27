@@ -82,6 +82,52 @@ export async function sendTemplate(to: string, name: string, language = "en_US")
   return json.messages?.[0]?.id ?? "";
 }
 
+/** Баскычтуу билдирүү (24 сааттык терезе ачык болгондо гана). Баскыч аты 20 белгиден ашпайт. */
+export async function sendButtons(to: string, text: string, buttons: { id: string; title: string }[]): Promise<string> {
+  if (to === TEST_WA || !(await isLive())) {
+    console.log(`[WA тест режим] → ${to}: ${text} ${JSON.stringify(buttons)}`);
+    return `test_${crypto.randomUUID()}`;
+  }
+  const { phoneNumberId } = await getWaConfig();
+  const json = await graph(`${phoneNumberId}/messages`, {
+    messaging_product: "whatsapp", to, type: "interactive",
+    interactive: {
+      type: "button",
+      body: { text },
+      action: { buttons: buttons.map((b) => ({ type: "reply", reply: b })) },
+    },
+  });
+  return json.messages?.[0]?.id ?? `unknown_${crypto.randomUUID()}`;
+}
+
+/** Өзгөрмөлүү жана баскычтуу бекитилген шаблон (24 сааттан тышкары). */
+export async function sendTemplateFull(
+  to: string, name: string, language: string, params: string[],
+  buttons: { type: "quick_reply" | "url"; value: string }[] = [],
+): Promise<string> {
+  if (to === TEST_WA || !(await isLive())) {
+    console.log(`[WA тест режим] → ${to}: шаблон ${name} ${JSON.stringify(params)}`);
+    return `test_${crypto.randomUUID()}`;
+  }
+  const { phoneNumberId } = await getWaConfig();
+  const json = await graph(`${phoneNumberId}/messages`, {
+    messaging_product: "whatsapp", to, type: "template",
+    template: {
+      name,
+      language: { code: language },
+      components: [
+        // Meta өзгөрмөдө жаңы сапка жана катар боштуктарга уруксат бербейт
+        { type: "body", parameters: params.map((p) => ({ type: "text", text: p.replace(/\s+/g, " ").trim() || "-" })) },
+        ...buttons.map((b, i) => ({
+          type: "button", sub_type: b.type, index: String(i),
+          parameters: [b.type === "url" ? { type: "text", text: b.value } : { type: "payload", payload: b.value }],
+        })),
+      ],
+    },
+  });
+  return json.messages?.[0]?.id ?? `unknown_${crypto.randomUUID()}`;
+}
+
 /** Билдирүүнү "окулду" деп белгилеп, "жазып жатат..." индикаторун көрсөтөт. */
 export async function markReadWithTyping(messageId: string) {
   if (!(await isLive()) || messageId.startsWith("test_")) return;
@@ -127,6 +173,8 @@ export type InboundEvent =
       type: "text" | "audio" | "image" | "other";
       text: string;
       mediaId?: string;
+      action?: string; // басылган баскычтын id/payload'у
+      replyTo?: string; // кайсы билдирүүгө жооп (reply)
     }
   | { kind: "echo"; waId: string; messageId: string; text: string } // менеджер WhatsApp Business колдонмосунан жазды
   | { kind: "status"; messageId: string; status: string }
@@ -146,13 +194,13 @@ export function parseWebhook(payload: any): InboundEvent[] {
           (v.contacts ?? []).map((c: any) => [c.wa_id, c.profile?.name]),
         );
         for (const m of v.messages ?? []) {
-          const base = { kind: "message" as const, waId: m.from, name: names.get(m.from) ?? null, messageId: m.id };
+          const base = { kind: "message" as const, waId: m.from, name: names.get(m.from) ?? null, messageId: m.id, replyTo: m.context?.id as string | undefined };
           if (m.type === "text") events.push({ ...base, type: "text", text: m.text?.body ?? "" });
           else if (m.type === "audio") events.push({ ...base, type: "audio", text: "", mediaId: m.audio?.id });
           else if (m.type === "image") events.push({ ...base, type: "image", text: m.image?.caption ?? "", mediaId: m.image?.id });
-          else if (m.type === "button") events.push({ ...base, type: "text", text: m.button?.text ?? "" });
+          else if (m.type === "button") events.push({ ...base, type: "text", text: m.button?.text ?? "", action: m.button?.payload });
           else if (m.type === "interactive")
-            events.push({ ...base, type: "text", text: m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title ?? "" });
+            events.push({ ...base, type: "text", text: m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title ?? "", action: m.interactive?.button_reply?.id });
           else events.push({ ...base, type: "other", text: `[${m.type}]` });
         }
         for (const s of v.statuses ?? []) events.push({ kind: "status", messageId: s.id, status: s.status });

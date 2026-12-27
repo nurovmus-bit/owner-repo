@@ -1,0 +1,19 @@
+import type { NextRequest } from "next/server";
+import { addNote, finishOrder, staffByToken, takeOrder } from "@/lib/orders";
+
+export const maxDuration = 60;
+
+/** Цехтин барагындагы кадимки формалар (JS жок телефондо да иштейт). */
+export async function POST(req: NextRequest, { params }: { params: Promise<{ token: string }> }) {
+  const { token } = await params;
+  const s = await staffByToken(token);
+  if (!s) return new Response("Шилтеме иштебейт", { status: 404 });
+  const f = await req.formData();
+  const id = Number(f.get("id"));
+  const a = f.get("a");
+  const err = !Number.isSafeInteger(id) ? "Заказ табылган жок"
+    : a === "take" ? await takeOrder(id, s)
+    : a === "done" ? await finishOrder(id, s)
+    : a === "note" ? await addNote(id, s, String(f.get("text") ?? "")) : "Белгисиз аракет";
+  return new Response(null, { status: 303, headers: { Location: `/w/${token}${err ? `?msg=${encodeURIComponent(err)}` : ""}` } });
+}

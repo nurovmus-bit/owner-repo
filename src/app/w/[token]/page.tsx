@@ -1,0 +1,73 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import AutoRefresh from "@/components/AutoRefresh";
+import { DueTag } from "@/components/OrderTags";
+import { fmtTime } from "@/components/labels";
+import { getEvents, listOrders, staffByToken, type Order } from "@/lib/orders";
+import { ROLES, WORK, type Stage } from "@/lib/stages";
+
+export const dynamic = "force-dynamic";
+export const metadata: Metadata = { title: "Менин иштерим · Panurtex", robots: "noindex", referrer: "no-referrer" };
+
+/** Кызматкердин барагы: өз этабындагы иштер гана. Акча жана кардардын номери көрсөтүлбөйт. */
+export default async function Work({ params, searchParams }: {
+  params: Promise<{ token: string }>; searchParams: Promise<{ msg?: string }>;
+}) {
+  const { token } = await params;
+  const s = await staffByToken(token);
+  if (!s || !WORK[s.role as Stage]) notFound();
+  const { msg } = await searchParams;
+  const mine = (await listOrders()).filter((o) => o.stage === s.role);
+  const act = `/w/${token}/act`;
+
+  const card = async (o: Order) => {
+    const notes = (await getEvents(o.id)).filter((e) => e.kind === "note");
+    const own = o.taken_by === s.id;
+    return (
+      <article key={o.id} className="bg-white rounded-2xl border p-4 space-y-3">
+        <div className="flex justify-between items-center gap-2"><span className="text-slate-500">№{o.id}</span><DueTag o={o} /></div>
+        <h3 className="text-xl font-bold">{o.client}</h3>
+        <p>{o.what}, {o.qty}</p>
+        {notes.length > 0 && (
+          <ul className="text-sm bg-slate-100 rounded-lg px-3 py-2 space-y-1">
+            {notes.map((e) => <li key={e.id} className="break-words"><time className="text-slate-500">{fmtTime(e.created_at)}</time> {e.body}</li>)}
+          </ul>
+        )}
+        {o.taken_by && !own ? <p className="text-slate-600">{o.taken_name} иштеп жатат</p> : (
+          <form method="post" action={act}>
+            <input type="hidden" name="id" value={o.id} />
+            <button name="a" value={own ? "done" : "take"} className="w-full min-h-14 rounded-xl bg-emerald-700 text-white text-lg font-semibold">
+              {own ? WORK[o.stage] : "Кабыл алдым"}
+            </button>
+          </form>
+        )}
+        {own && (
+          <form method="post" action={act} className="flex gap-2">
+            <input type="hidden" name="id" value={o.id} />
+            <input type="hidden" name="a" value="note" />
+            <input name="text" required maxLength={1000} aria-label="Эскертүү" placeholder="Мисалы, кара боёк түгөндү" className="flex-1 min-w-0 min-h-11 rounded-lg border px-3 text-base" />
+            <button className="min-h-11 rounded-lg border px-4 font-semibold">Жазуу</button>
+          </form>
+        )}
+      </article>
+    );
+  };
+  const group = async (title: string, list: Order[], empty?: string) =>
+    list.length || empty ? (
+      <section className="space-y-3">
+        <h2 className="text-lg font-bold">{title}</h2>
+        {list.length ? await Promise.all(list.map(card)) : <p className="text-slate-500">{empty}</p>}
+      </section>
+    ) : null;
+
+  return (
+    <div className="max-w-xl mx-auto p-4 space-y-6">
+      <AutoRefresh ms={15000} />
+      <header><h1 className="text-2xl font-bold">{s.name}</h1><p className="text-slate-600">{ROLES[s.role]}</p></header>
+      {msg && <p className="rounded-lg bg-amber-100 text-amber-900 px-3 py-2">{msg}</p>}
+      {await group("Иштеп жатам", mine.filter((o) => o.taken_by === s.id), "Азыр колуңузда иш жок")}
+      {await group("Кабыл алуу керек", mine.filter((o) => !o.taken_by), "Жаңы иш жок")}
+      {await group("Башкалар алган", mine.filter((o) => o.taken_by && o.taken_by !== s.id))}
+    </div>
+  );
+}
