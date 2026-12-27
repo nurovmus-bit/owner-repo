@@ -15,6 +15,7 @@ export async function handleEvents(events: InboundEvent[]) {
   const toCheckPersonal = new Set<number>();
   await migrateOnce().catch((err) => console.error("Миграция катасы:", err));
   await addKnowledgeOnce().catch((err) => console.error("Билим базасы катасы:", err));
+  await addKnowledgeOnce2().catch((err) => console.error("Билим базасы катасы:", err));
 
   for (const e of events) {
     try {
@@ -141,4 +142,14 @@ async function addKnowledgeOnce() {
     "Бул размерлерден башка (мисалы балдардын размери, 3XL жана андан чоң) болобу — менеджер тактап берет.";
   if (!k.includes("ДАЯР ФУТБОЛКА + ПРИНТ")) await setSetting("knowledge", k + add);
   await setSetting("migr_knowledge_tshirt_v1", "done");
+}
+
+async function addKnowledgeOnce2() {
+  if ((await getSetting("migr_knowledge_hoodie_v1")) === "done") return;
+  const k = await getSetting("knowledge", "");
+  const add = "\n\nХУДИ / ТОЛСТОВКА: бизде даяр худи жана толстовка азырынча ЖОК (сатпайбыз). Кардар өз худисин/толстовкасын алып келсе — " +
+    "басып беребиз, басуу баасы 150–300 сом (сүрөттүн өлчөмүнө жараша, так бааны менеджер айтат).\n" +
+    "ДАРЕГИБИЗ: Бишкек, Иманалы Айдарбеков көчөсү, 182.";
+  if (!k.includes("ХУДИ / ТОЛСТОВКА")) await setSetting("knowledge", k + add);
+  await setSetting("migr_knowledge_hoodie_v1", "done");
 }
