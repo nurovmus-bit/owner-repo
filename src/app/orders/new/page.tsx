@@ -37,8 +37,7 @@ export default async function NewOrder({ searchParams }: { searchParams: Promise
           <label>WhatsApp номери<input name="phone" type="tel" defaultValue={c ? `+${c.wa_id}` : ""} placeholder="0700 …" className={input} /></label>
           <label>Эмне жасайбыз<input name="what" required defaultValue={d?.what ?? ""} placeholder="Мисалы, желек 1 × 2 м" className={input} /></label>
           <label>Саны<input name="qty" required defaultValue={d?.qty ?? ""} placeholder="10 даана" className={input} /></label>
-          <label>Баасы, сом<input name="total" type="number" min="0" required defaultValue={d?.total ?? undefined} className={input} /></label>
-          <label>Аванс, сом<input name="paid" type="number" min="0" defaultValue="0" className={input} /></label>
+          <label>Жалпы баасы, сом<input name="total" type="number" min="0" required defaultValue={d?.total ?? undefined} className={input} /></label>
           <label>Качан даяр болушу керек<input name="due" type="date" required defaultValue={d?.due ?? dayPlus(2)} className={input} /></label>
         </div>
         {files.length > 0 && (

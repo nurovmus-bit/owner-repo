@@ -6,8 +6,8 @@ import { after } from "next/server";
 import { sql } from "@/lib/db";
 import { closeDraft } from "@/lib/drafts";
 import { attachFile } from "@/lib/files";
-import { getOrder, logEvent, setPrintLink, moveOrder, notifyStage, normPhone, sendDesign } from "@/lib/orders";
-import { WORK, buildRoute, dayPlus, nextStage, prevStage, som, stageLabel, type Stage } from "@/lib/stages";
+import { getOrder, logEvent, setPrintLink, toManagers, moveOrder, notifyStage, normPhone, sendDesign } from "@/lib/orders";
+import { dm, WORK, buildRoute, dayPlus, nextStage, prevStage, som, stageLabel, type Stage } from "@/lib/stages";
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
@@ -73,6 +73,11 @@ export async function addPayment(id: number, f: FormData) {
   const rows = await sql`UPDATE orders SET paid = paid + ${sum} WHERE id = ${id} AND paid + ${sum} <= total RETURNING id`;
   if (!rows.length) return show(id, "Бул сумма калган карыздан көп");
   await logEvent(id, `Төлөм: ${som(sum)}`, "money");
+  const o = await getOrder(id);
+  if (o?.stage === "done") {
+    const left = o.total - o.paid;
+    await toManagers(o, `💰 №${id} карыз төлөндү · ${o.client}\nТөлөндү: ${som(sum)}\n${left ? `Дагы калды: ${som(left)}` : "Карыз толук жабылды"}`);
+  }
   show(id);
 }
 
@@ -92,6 +97,13 @@ export async function giveOrder(id: number, f: FormData) {
   if (sum) await logEvent(id, `Төлөм: ${som(sum)}`, "money");
   await logEvent(id, "Кардарга тапшырылды");
   await logEvent(id, left ? `Карызга кетти: ${som(left)}` : "Толук төлөндү", "money");
+  const n = parseInt(o.qty, 10);
+  const unit = n > 0 && o.total % n === 0 ? ` (1 даана: ${som(o.total / n)})` : n > 0 ? ` (1 даана ≈ ${som(Math.round(o.total / n))})` : "";
+  await toManagers(o,
+    `${left ? "🟠" : "✅"} №${id} тапшырылды · ${o.client}\n` +
+    `${o.what}\nСаны: ${o.qty}\nСуммасы: ${som(o.total)}${unit}\n` +
+    `Төлөндү: ${som(o.paid + sum)}${sum && o.paid ? ` (азыр ${som(sum)})` : ""}\n` +
+    (left ? `Карыз: ${som(left)} — ${dm(debtDue)} чейин төлөйт` : "Толук төлөндү"));
   show(id);
 }
 

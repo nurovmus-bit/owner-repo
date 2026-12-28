@@ -143,9 +143,9 @@ export default async function OrderPage({ params, searchParams }: {
             <span>Калды<b className="block text-lg">{som(left)}</b></span>
           </div>
           {o.stage === "done" && left > 0 && o.debt_due && <p className="text-sm">Карызды төлөөчү күнү: {dm(o.debt_due)}</p>}
-          {left > 0 && o.stage !== "ready" && (
+          {left > 0 && o.stage === "done" && (
             <form action={addPayment.bind(null, o.id)} className="flex gap-2 items-end">
-              <label className="flex-1 text-sm">Төлөм, сом<input name="sum" type="number" min="1" max={left} required className={input} /></label>
+              <label className="flex-1 text-sm">Карыз төлөндү, сом<input name="sum" type="number" min="1" max={left} required className={input} /></label>
               <SubmitButton>Кошуу</SubmitButton>
             </form>
           )}
