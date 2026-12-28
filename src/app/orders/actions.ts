@@ -6,7 +6,7 @@ import { after } from "next/server";
 import { sql } from "@/lib/db";
 import { closeDraft } from "@/lib/drafts";
 import { attachFile } from "@/lib/files";
-import { getOrder, logEvent, moveOrder, notifyStage, normPhone, sendDesign } from "@/lib/orders";
+import { getOrder, logEvent, setPrintLink, moveOrder, notifyStage, normPhone, sendDesign } from "@/lib/orders";
 import { WORK, buildRoute, dayPlus, nextStage, prevStage, som, stageLabel, type Stage } from "@/lib/stages";
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
@@ -122,4 +122,10 @@ export async function detachFile(id: number, fileId: number) {
 export async function dismissDraft(id: number) {
   await closeDraft(id, "dismissed");
   revalidatePath("/orders");
+}
+
+/** Печать файлы кайда сакталганын жазуу (файлдын өзүн жүктөбөй). */
+export async function savePrintLink(id: number, f: FormData) {
+  const err = await setPrintLink(id, str(f, "link"), "Менеджер");
+  show(id, err ?? "");
 }

@@ -112,3 +112,6 @@ ALTER TABLE orders ADD COLUMN IF NOT EXISTS sent_ver INT NOT NULL DEFAULT 0;  --
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS sent_at TIMESTAMPTZ;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS ok_ver INT NOT NULL DEFAULT 0;    -- бекитилген вариант
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS fix_at TIMESTAMPTZ;               -- кардар «Оңдоо керек» басты, сөзүн күтүп жатабыз
+
+-- Печать файлы кайда сакталганы (шилтеме же папканын жолу)
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS print_link TEXT;

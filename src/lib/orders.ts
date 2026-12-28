@@ -12,6 +12,7 @@ export type Order = {
   due: string; total: number; paid: number; debt_due: string | null;
   stage_at: Date; nudges: number;
   ver: number; sent_ver: number; sent_at: Date | null; ok_ver: number; fix_at: Date | null;
+  print_link?: string | null;
 };
 export type OrderEvent = { id: number; kind: string; body: string; created_at: Date };
 
@@ -147,7 +148,23 @@ export async function toManagers(o: Order | null, text: string, short?: string) 
   if (!sent && o) await logEvent(o.id, "⚠ Менеджерге кабар кеткен жок («Эскертмелер» бөлүмүнөн Telegram'ды текшериңиз)");
 }
 
-export const jobText = (o: Order) => `№${o.id} · ${o.client}\n${o.what}, ${o.qty}\nМөөнөтү: ${dueText(o.due)}`;
+export const jobText = (o: Order) =>
+  `№${o.id} · ${o.client}\n${o.what}, ${o.qty}\nМөөнөтү: ${dueText(o.due)}${o.print_link ? `\n🖨 Печать файлы: ${o.print_link}` : ""}`;
+
+let linkCol: Promise<unknown> | null = null;
+/** Печать файлы кайда сакталганы (шилтеме же папканын жолу). Мамыча жок болсо кошулат. */
+export function ensurePrintLink() {
+  linkCol ??= sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS print_link TEXT`.catch((e) => { linkCol = null; throw e; });
+  return linkCol;
+}
+export async function setPrintLink(id: number, link: string, by: string): Promise<string | null> {
+  await ensurePrintLink();
+  const v = link.trim().slice(0, 1000);
+  const [o] = await sql<{ id: number }[]>`UPDATE orders SET print_link = ${v || null} WHERE id = ${id} RETURNING id`;
+  if (!o) return `№${id} заказ табылган жок`;
+  await logEvent(id, v ? `${by}: печать файлынын шилтемеси коюлду` : `${by}: печать файлынын шилтемеси өчүрүлдү`);
+  return null;
+}
 export const teamOf = (stage: string) =>
   sql<Staff[]>`SELECT * FROM staff WHERE role = ${stage} AND active ORDER BY id`;
 

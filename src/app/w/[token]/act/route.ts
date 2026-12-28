@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { addNote, finishOrder, staffByToken, takeOrder } from "@/lib/orders";
+import { addNote, finishOrder, getOrder, setPrintLink, staffByToken, takeOrder } from "@/lib/orders";
 
 export const maxDuration = 60;
 
@@ -14,6 +14,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
   const err = !Number.isSafeInteger(id) ? "Заказ табылган жок"
     : a === "take" ? await takeOrder(id, s)
     : a === "done" ? await finishOrder(id, s)
-    : a === "note" ? await addNote(id, s, String(f.get("text") ?? "")) : "Белгисиз аракет";
+    : a === "note" ? await addNote(id, s, String(f.get("text") ?? ""))
+    : a === "link" ? (s.role === "design" && (await getOrder(id))?.route.includes("design")
+        ? await setPrintLink(id, String(f.get("text") ?? ""), s.name) : "Шилтемени дизайнер гана коёт")
+    : "Белгисиз аракет";
   return new Response(null, { status: 303, headers: { Location: `/w/${token}${err ? `?msg=${encodeURIComponent(err)}` : ""}` } });
 }

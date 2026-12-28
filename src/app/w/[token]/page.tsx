@@ -7,7 +7,8 @@ import WorkClient from "@/components/WorkClient";
 import { DueTag } from "@/components/OrderTags";
 import { fmtTime } from "@/components/labels";
 import { filesFor, isPassed, orderFiles } from "@/lib/files";
-import { getEvents, listOrders, staffByToken, type Order } from "@/lib/orders";
+import { ensurePrintLink, getEvents, listOrders, staffByToken, type Order } from "@/lib/orders";
+import PrintLink from "@/components/PrintLink";
 import { ROLES, WORK, type Stage } from "@/lib/stages";
 import { isWorkTime } from "@/lib/worktime";
 
@@ -22,6 +23,7 @@ export default async function Work({ params, searchParams }: {
   const s = await staffByToken(token);
   if (!s || !WORK[s.role as Stage]) notFound();
   const { msg } = await searchParams;
+  await ensurePrintLink().catch(() => undefined);
   const all = await listOrders();
   const mine = all.filter((o) => o.stage === s.role);
   const passed = all.filter((o) => isPassed(o, s));
@@ -54,8 +56,16 @@ export default async function Work({ params, searchParams }: {
         {design && (own || past) && (
           <div className="flex flex-wrap gap-2">
             {own && <FileUpload url={`/w/${token}/files`} order={o.id} kind="design" label="Макет жүктөө" accept="image/*,application/pdf" />}
-            <FileUpload url={`/w/${token}/files`} order={o.id} kind="print" label="Печать файлын жүктөө" plain />
           </div>
+        )}
+        <PrintLink link={o.print_link} />
+        {design && (own || past) && (
+          <form method="post" action={act} className="flex gap-2">
+            <input type="hidden" name="id" value={o.id} />
+            <input type="hidden" name="a" value="link" />
+            <input name="text" defaultValue={o.print_link ?? ""} maxLength={1000} aria-label="Печать файлы кайда сакталган" placeholder="Печать файлынын шилтемеси же папкасы" className="flex-1 min-w-0 min-h-11 rounded-lg border px-3 text-base" />
+            <button className="min-h-11 rounded-lg border px-4 font-semibold">Сактоо</button>
+          </form>
         )}
         {past ? <p className="text-slate-600">{o.stage === "approve" ? "Кардардын жообун күтүп жатабыз" : "Печатка өттү"}</p> : o.taken_by && !own ? <p className="text-slate-600">{o.taken_name} иштеп жатат</p> : (
           <form method="post" action={act}>

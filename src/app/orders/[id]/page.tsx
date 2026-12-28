@@ -7,15 +7,17 @@ import { DueTag, PayTag } from "@/components/OrderTags";
 import SubmitButton from "@/components/SubmitButton";
 import { fmtTime } from "@/components/labels";
 import { contactFiles, designsOf, orderFiles, type FileRow } from "@/lib/files";
-import { getEvents, getOrder } from "@/lib/orders";
+import { ensurePrintLink, getEvents, getOrder } from "@/lib/orders";
+import PrintLink from "@/components/PrintLink";
 import { WORK, dayPlus, dm, nextStage, som, stageLabel } from "@/lib/stages";
-import { addPayment, attachFromChat, detachFile, giveOrder, managerNote, sendToClient, step } from "../actions";
+import { addPayment, attachFromChat, detachFile, giveOrder, managerNote, savePrintLink, sendToClient, step } from "../actions";
 
 export const dynamic = "force-dynamic";
 
 export default async function OrderPage({ params, searchParams }: {
   params: Promise<{ id: string }>; searchParams: Promise<{ msg?: string }>;
 }) {
+  await ensurePrintLink().catch(() => undefined);
   const o = await getOrder(Number((await params).id));
   if (!o) notFound();
   const { msg } = await searchParams;
@@ -99,8 +101,16 @@ export default async function OrderPage({ params, searchParams }: {
             <div className="flex flex-wrap gap-2">
               <FileUpload url={`/orders/${o.id}/files`} order={o.id} kind="ref" label="Кардардын сүрөтүн кошуу" plain />
               <FileUpload url={`/orders/${o.id}/files`} order={o.id} kind="design" label="Макет кошуу" accept="image/*,application/pdf" plain />
-              <FileUpload url={`/orders/${o.id}/files`} order={o.id} kind="print" label="Печать файлын кошуу" plain />
             </div>
+          )}
+          <PrintLink link={o.print_link} />
+          {open && (
+            <form action={savePrintLink.bind(null, o.id)} className="flex flex-wrap gap-2 items-end">
+              <label className="flex-1 min-w-60 text-sm">Печать файлы кайда сакталган (шилтеме же папканын жолу)
+                <input name="link" defaultValue={o.print_link ?? ""} maxLength={1000} placeholder="Мисалы, https://drive.google.com/… же D:\Печать\№4" className="mt-1 w-full min-h-11 rounded-lg border bg-white px-3 text-base" />
+              </label>
+              <SubmitButton plain>Сактоо</SubmitButton>
+            </form>
           )}
           {open && chat.length > 0 && (
             <details>
