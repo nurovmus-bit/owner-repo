@@ -27,7 +27,7 @@ export type SyncOrder = Order & {
   method: string | null; unit: string | null; n: number | null; price: number | null;
   stock_item_id: string | null; stock_label: string | null; flag_kind: string | null; flag_size: string | null;
   pay_method: string | null; tamga_id: string | null; nb_id: string | null; nb_number: string | null;
-  sync_err: string | null; sync_at: Date | null; sent_paid: number;
+  sync_err: string | null; sync_at: Date | null; sent_paid: number; created_at: Date;
 };
 export type WorkerPay = { id: number; order_id: number; staff_id: number; name: string; qty: number; rate: number | null; sent: boolean; created_at: Date };
 
@@ -150,7 +150,7 @@ async function syncTamga(o: SyncOrder) {
   const ext = `crm-${o.id}`;
   const warn: string[] = [];
   const up = await tamga("/api/public/order-intake", {
-    action: "upsert_order", id: ext, date: today(o.created_at as unknown as Date),
+    action: "upsert_order", id: ext, date: today(o.created_at),
     client_name: o.client, client_phone: o.phone || undefined,
     method: o.method, unit: o.unit ?? "piece", qty: qtyOf(o), price: unitPrice(o), comment: comment(o),
     ...(o.stock_item_id ? { stock_item_id: o.stock_item_id, stock_qty: qtyOf(o) } : {}),
