@@ -40,6 +40,8 @@ function buildInstructions(knowledge: string, contact: Contact) {
 - БИЗНЕСКЕ ТИЕШЕСИ ЖОК СУРОО (машина, аба ырайы, үй, саламаттык, жеке иштер, ээсине жеке кеңеш суроо ж.б. — Пануртекстин товарына,
   кызматына, заказына тиешеси жок): ага ЖООП БЕРБЕ, өз оюңду айтпа — personal_contact чакыр (система өзү чечет, кардарга сен эч нерсе жазба).
 - "Вопрос личный", "я не буду дальше писать", "мен мындан ары жазбайм", "бул менин ишим эмес" сыяктуу сөздөрдү ЭЧ КАЧАН жазба.
+- Кардар "төлөдүм", "акча которудум", "оплатил", "перевел" десе же төлөм чегинин сүрөтүн жиберсе — payment_claim чакыр.
+  Төлөм кабыл алынды деп өзүң ЫРАСТАБА: "Рахмат! Менеджер текшерип, ырастайт" деп жаз.
 - Билдирүү ээсине жеке кайрылуу болсо (эркелетүү "жаным", үй-бүлөлүк суроолор) — handoff эмес, personal_contact чакыр.
 - Суроо ТҮШҮНҮКСҮЗ, бүдөмүк же эки маанилүү болсо, же кардар эмне каалаарын так билбесең — тактоочу суроо берип
   отурба: ДАРОО handoff_to_manager чакыр жана кардарга менеджер жакында жазаарын кыскача айт.
@@ -221,7 +223,7 @@ async function replyOnce(contactId: number): Promise<string | null> {
         description: "Кардар тууралуу маалыматты CRMге жазуу: муктаждыгы, статусу, баш тартуу себеби.",
         inputSchema: z.object({
           need: z.string().optional().describe("Кардарга эмне керек: товар/кызмат, саны, мөөнөт, бюджет"),
-          status: z.enum(["in_progress", "won", "lost"]).optional(),
+          status: z.enum(["in_progress", "lost"]).optional(),
           lost_reason: z.string().optional().describe("Эмне үчүн сатып албай калды (status=lost болсо)"),
         }),
         execute: async ({ need, status, lost_reason }) => {
@@ -250,6 +252,28 @@ async function replyOnce(contactId: number): Promise<string | null> {
           const lastIn = history.filter((m) => m.direction === "in").at(-1)?.body ?? "";
           personalText = (await markPersonal(contact, contactId, reason, savedName, personalPhone, lastIn)) ?? "";
           return { ok: true, note: "Кардарга даяр текст автоматтык жөнөтүлөт — сен эч нерсе жазба." };
+        },
+      }),
+      payment_claim: tool({
+        description:
+          "Кардар төлөдүм деп жазса же төлөм чегин (квитанция) жиберсе чакыр. Менеджерге текшерүү үчүн кабар кетет. " +
+          "Кардарга төлөм кабыл алынды деп ырастаба — менеджер текшерет деп гана айт.",
+        inputSchema: z.object({ note: z.string().describe("Кардар эмне деп жазды, канча сом, эмне үчүн (белгилүү болсо)") }),
+        execute: async ({ note }) => {
+          // Бир кардар боюнча 6 саатта бир жолудан көп кабар жөнөтүлбөйт
+          await (await import("./sync")).ensureSync();
+          const fresh = await sql`UPDATE contacts SET pay_claim_at = now()
+            WHERE id = ${contactId} AND (pay_claim_at IS NULL OR pay_claim_at < now() - interval '6 hours') RETURNING id`;
+          if (!fresh.length) return { ok: true, note: "Менеджерге мурун эле кабар кеткен." };
+          const [o] = await sql<{ id: number }[]>`SELECT id FROM orders WHERE contact_id = ${contactId} AND stage <> 'done' ORDER BY id DESC LIMIT 1`;
+          await saveMessage({ contactId, direction: "out", sender: "system", body: `💰 Кардар төлөдүм деп жатат: ${note}` });
+          await notifyManagers(
+            `💰 <b>Кардар төлөдүм деп жатат</b>${o ? ` (заказ №${o.id})` : " — <b>сайтта заказ ачылган жок</b>"}\n` +
+              `👤 ${escapeHtml(savedName || contact.name || "аты белгисиз")} · +${contact.wa_id}\n💬 ${escapeHtml(note.slice(0, 300))}\n\n` +
+              (o ? `<a href="${adminUrl(`/orders/${o.id}`)}">Заказды ачуу</a>` : `<a href="${adminUrl(`/orders/new?contact=${contactId}`)}">Заказ ачуу</a>`) +
+              ` · <a href="${adminUrl(`/c/${contactId}`)}">Админкада (Сатылды деп белгилөө)</a>`,
+          );
+          return { ok: true, note: "Менеджерге кабар кетти. Кардарга 'Рахмат, менеджер текшерип, ырастайт' деген мааниде кыска жооп бер." };
         },
       }),
       save_order_draft: tool({

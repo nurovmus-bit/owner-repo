@@ -1,4 +1,4 @@
-import { getSetting, sql } from "./db";
+import { getSetting, setSetting, sql } from "./db";
 import { getOrder, logEvent, type Order } from "./orders";
 
 /**
@@ -44,6 +44,13 @@ export function ensureSync() {
       ADD COLUMN IF NOT EXISTS tamga_id TEXT, ADD COLUMN IF NOT EXISTS nb_id TEXT, ADD COLUMN IF NOT EXISTS nb_number TEXT,
       ADD COLUMN IF NOT EXISTS sync_err TEXT, ADD COLUMN IF NOT EXISTS sync_at TIMESTAMPTZ,
       ADD COLUMN IF NOT EXISTS sent_paid INT NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS tamga_status TEXT, ADD COLUMN IF NOT EXISTS tamga_client_id TEXT, ADD COLUMN IF NOT EXISTS cost NUMERIC(12,2), ADD COLUMN IF NOT EXISTS odate DATE`;
+    await sql`ALTER TABLE contacts ADD COLUMN IF NOT EXISTS pay_claim_at TIMESTAMPTZ`;
+    // Бир жолу: сайтта заказы бар, бирок статусу «сүйлөшүүдө» калган кардарлар → «Сатылды»
+    if ((await getSetting("migr_won_from_orders_v1")) !== "done") {
+      await sql`UPDATE contacts c SET status = 'won' WHERE c.status IN ('new', 'in_progress', 'handoff')
+        AND EXISTS (SELECT 1 FROM orders o WHERE o.contact_id = c.id)`;
+      await setSetting("migr_won_from_orders_v1", "done");
+    }
     await sql`ALTER TABLE staff ADD COLUMN IF NOT EXISTS tamga_worker_id TEXT`;
     await sql`CREATE TABLE IF NOT EXISTS worker_pay (
       id BIGSERIAL PRIMARY KEY,

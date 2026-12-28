@@ -60,6 +60,8 @@ export async function createOrder(f: FormData) {
       ${flagKind || null}, ${flagSize || null}, ${str(f, "tclient").slice(0, 100) || null}, ${method.v === "flag" ? null : cost}, ${odate})
     RETURNING id`;
   await logEvent(o.id, draft ? "Заказ ачылды (боттун долбоорунан)" : "Заказ ачылды");
+  // Заказ ачылды — кардар «Сатылды» болот (жеке байланыштар өзгөрбөйт)
+  if (contact) await sql`UPDATE contacts SET status = 'won', lost_reason = NULL WHERE id = ${contact} AND status <> 'personal'`;
   if (draft) await closeDraft(draft, "used", o.id);
   await attachPicked(o.id, contact, f);
   // Тамганын формасындагыдай кызматкерлер заказ ачканда белгиленсе — акысы ошол замат жазылат (кайра жазылбайт)
