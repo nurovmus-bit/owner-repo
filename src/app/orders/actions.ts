@@ -8,7 +8,7 @@ import { closeDraft } from "@/lib/drafts";
 import { METHODS, PAY_METHODS, ensureSync, pullPaid, recordPay, syncOrder } from "@/lib/sync";
 import { attachFile } from "@/lib/files";
 import { getOrder, logEvent, setPrintLink, toManagers, moveOrder, notifyStage, normPhone, sendDesign } from "@/lib/orders";
-import { dm, WORK, buildRoute, dayPlus, nextStage, prevStage, som, stageLabel, type Stage } from "@/lib/stages";
+import { dm, STAGES, WORK, buildRoute, dayPlus, nextStage, prevStage, som, stageLabel, type Stage } from "@/lib/stages";
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
@@ -76,6 +76,41 @@ export async function step(id: number, from: Stage, kind: "next" | "fix" | "back
     if (fix) await logEvent(id, `Оңдоо керек: ${fix}`, "note");
     after(() => notifyStage(id, kind === "fix" ? `✏️ Макетти оңдоо керек${fix ? `: ${fix.slice(0, 300)}` : ""}` : undefined));
   }
+  revalidatePath("/orders");
+  show(id);
+}
+
+/** Заказ барагынан этаптарды өзгөртүү. Азыркы этап өчүрүлсө, заказ кийинки белгиленген этапка өтөт. */
+export async function setRoute(id: number, f: FormData) {
+  const o = await getOrder(id);
+  if (!o || o.stage === "done") return show(id, "Тапшырылган заказдын этаптарын өзгөртүүгө болбойт");
+  const on = (k: string) => f.get(k) === "on";
+  const route = buildRoute({ design: on("design"), approve: on("approve"), print: on("print"), cal: on("cal"), sew: on("sew") });
+  const order = STAGES.map((s) => s.key) as Stage[];
+  let note = `Менеджер этаптарды өзгөрттү: ${route.filter((s) => WORK[s] || s === "approve").map(stageLabel).join(", ") || "жумуш этабы жок"}`;
+  if (!route.includes(o.stage)) {
+    const to = route.find((s) => order.indexOf(s) > order.indexOf(o.stage))!;
+    note += ` · «${stageLabel(o.stage)}» өчүрүлдү, заказ «${stageLabel(to)}» этабына өттү`;
+    if (!(await moveOrder(o, to, note))) return show(id, "Заказ ушул арада жылып кетиптир, азыркы абалын караңыз");
+    await sql`UPDATE orders SET route = ${route} WHERE id = ${id}`;
+    if (to !== "ready") after(() => notifyStage(id));
+  } else {
+    await sql`UPDATE orders SET route = ${route} WHERE id = ${id} AND stage = ${o.stage}`;
+    await logEvent(id, note);
+  }
+  revalidatePath("/orders");
+  show(id);
+}
+
+/** Каалаган этапка түз өткөрүү («Тапшырылды» гана тапшыруу формасы аркылуу). */
+export async function jumpTo(id: number, f: FormData) {
+  const o = await getOrder(id);
+  const to = str(f, "to") as Stage;
+  if (!o || o.stage === "done" || to === "done" || to === o.stage || !o.route.includes(to)) return show(id, "Бул этапка өткөрүүгө болбойт");
+  if (!(await moveOrder(o, to, `Менеджер «${stageLabel(o.stage)}» этабынан «${stageLabel(to)}» этабына түз өткөрдү`))) {
+    return show(id, "Заказ ушул арада жылып кетиптир, азыркы абалын караңыз");
+  }
+  if (to !== "ready" && to !== "new") after(() => notifyStage(id));
   revalidatePath("/orders");
   show(id);
 }

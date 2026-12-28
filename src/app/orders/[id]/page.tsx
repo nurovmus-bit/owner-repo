@@ -12,7 +12,7 @@ import { sql } from "@/lib/db";
 import { PAY_METHODS, getSyncOrder, methodLabel, payFor, syncReady } from "@/lib/sync";
 import PrintLink from "@/components/PrintLink";
 import { WORK, dayPlus, dm, nextStage, som, stageLabel } from "@/lib/stages";
-import { addPayment, attachFromChat, detachFile, giveOrder, managerNote, managerPay, refreshPaid, resync, savePrintLink, sendToClient, skipStage, step } from "../actions";
+import { addPayment, attachFromChat, detachFile, giveOrder, managerNote, managerPay, refreshPaid, resync, savePrintLink, sendToClient, setRoute, jumpTo, skipStage, step } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -79,6 +79,33 @@ export default async function OrderPage({ params, searchParams }: {
               <li key={k} className={`rounded-md px-2 py-1 ${i < at || o.stage === "done" ? "bg-green-100 text-green-800" : i === at ? "bg-emerald-700 text-white font-bold" : "bg-slate-100 text-slate-600"}`}>{stageLabel(k)}</li>
             ))}
           </ol>
+          {o.stage !== "done" && (
+            <details className="rounded-lg border border-slate-200 text-sm">
+              <summary className="px-3 py-2 min-h-11 flex items-center cursor-pointer text-emerald-800 font-medium">✏️ Этаптарды өзгөртүү же түз өткөрүү</summary>
+              <div className="px-3 pb-3 space-y-4">
+                <form action={setRoute.bind(null, o.id)} className="space-y-2">
+                  <div className="grid grid-cols-2 gap-x-4">
+                    {(["design", "approve", "print", "cal", "sew"] as const).map((k) => (
+                      <label key={k} className="flex items-center gap-3 min-h-11 text-base">
+                        <input type="checkbox" name={k} defaultChecked={o.route.includes(k)} className="size-5" />{stageLabel(k)}
+                      </label>
+                    ))}
+                  </div>
+                  <p className="text-xs text-slate-500">Азыркы этапты өчүрсөңүз, заказ кийинки белгиленген этапка өтөт.</p>
+                  <SubmitButton plain>Этаптарды сактоо</SubmitButton>
+                </form>
+                <form action={jumpTo.bind(null, o.id)} className="flex flex-wrap gap-2 items-end">
+                  <label className="flex-1 min-w-40">Түз өткөрүү
+                    <select name="to" required defaultValue="" className="mt-1 w-full min-h-11 rounded-lg border bg-white px-3 text-base">
+                      <option value="" disabled>Этапты тандаңыз</option>
+                      {o.route.filter((k) => k !== "done" && k !== o.stage).map((k) => <option key={k} value={k}>{stageLabel(k)}</option>)}
+                    </select>
+                  </label>
+                  <SubmitButton plain>Өткөрүү</SubmitButton>
+                </form>
+              </div>
+            </details>
+          )}
           {WORK[o.stage] && <p className="text-sm text-slate-600">{o.taken_name ? `${o.taken_name} иштеп жатат` : "Кызматкер кабыл ала элек"}</p>}
           {o.stage === "approve" && (
             <p className="text-sm font-semibold">
