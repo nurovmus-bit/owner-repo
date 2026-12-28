@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { notFound } from "next/navigation";
 import AutoRefresh from "@/components/AutoRefresh";
 import FileGrid from "@/components/FileGrid";
@@ -13,7 +13,16 @@ import { ROLES, WORK, type Stage } from "@/lib/stages";
 import { isWorkTime } from "@/lib/worktime";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Менин иштерим · Panurtex", robots: "noindex", referrer: "no-referrer" };
+export async function generateMetadata({ params }: { params: Promise<{ token: string }> }): Promise<Metadata> {
+  const { token } = await params;
+  return {
+    title: "Менин иштерим · Panurtex", robots: "noindex", referrer: "no-referrer",
+    manifest: `/w/${token}/app.webmanifest`,
+    icons: { icon: "/favicon.ico", apple: "/pwa/work-180.png" },
+    appleWebApp: { capable: true, title: "Менин иштерим", statusBarStyle: "default" },
+  };
+}
+export const viewport: Viewport = { themeColor: "#1d4ed8" };
 
 /** Кызматкердин барагы: өз этабындагы иштер гана. Акча жана кардардын номери көрсөтүлбөйт. */
 export default async function Work({ params, searchParams }: {

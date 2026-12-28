@@ -1,11 +1,15 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import Shell from "@/components/Shell";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Panurtex · WhatsApp AI-менеджер",
   description: "WhatsApp кардарларына AI жооп берет, менеджерлер көзөмөлдөйт",
+  manifest: "/app.webmanifest",
+  icons: { icon: "/favicon.ico", apple: "/pwa/admin-180.png" },
+  appleWebApp: { capable: true, title: "Panurtex", statusBarStyle: "default" },
 };
+export const viewport: Viewport = { themeColor: "#047857" };
 
 const nav = [
   { href: "/", label: "💬 Диалогдор" },
