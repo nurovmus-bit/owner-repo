@@ -16,6 +16,7 @@ export async function handleEvents(events: InboundEvent[]) {
   await migrateOnce().catch((err) => console.error("Миграция катасы:", err));
   await addKnowledgeOnce().catch((err) => console.error("Билим базасы катасы:", err));
   await addKnowledgeOnce2().catch((err) => console.error("Билим базасы катасы:", err));
+  await addKnowledgeOnce3().catch((err) => console.error("Билим базасы катасы:", err));
 
   for (const e of events) {
     try {
@@ -152,4 +153,13 @@ async function addKnowledgeOnce2() {
     "ДАРЕГИБИЗ: Бишкек, Иманалы Айдарбеков көчөсү, 182.";
   if (!k.includes("ХУДИ / ТОЛСТОВКА")) await setSetting("knowledge", k + add);
   await setSetting("migr_knowledge_hoodie_v1", "done");
+}
+
+async function addKnowledgeOnce3() {
+  if ((await getSetting("migr_knowledge_tshirt_quality_v1")) === "done") return;
+  const k = await getSetting("knowledge", "");
+  const add = "\n\nФУТБОЛКАНЫН САПАТЫ: биздин футболкалар хб (хлопок), ак жана кара, 48–56 размер " +
+    "(S≈44–46, M=48, L=50, XL=52, XXL=54, 3XL=56). Сапатын көрүү үчүн кеңсебизге келсе болот, же менеджер сүрөтүн/видеосун жиберет.";
+  if (!k.includes("ФУТБОЛКАНЫН САПАТЫ")) await setSetting("knowledge", k + add);
+  await setSetting("migr_knowledge_tshirt_quality_v1", "done");
 }
