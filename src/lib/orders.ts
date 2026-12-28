@@ -325,8 +325,12 @@ async function addStaffFile(orderId: number, s: Staff, fileId: number) {
     return;
   }
   const visual = f.mime.startsWith("image/") || f.mime === "application/pdf";
-  const kind: FileKind = o.stage === "design" && visual ? "design" : "print";
-  if (!staffMayAdd(o, s, kind) || (o.stage !== "design" && f.mime.startsWith("image/"))) {
+  if (!visual) {
+    await sendText(s.wa_id, `№${orderId}: печать файлын жибербеңиз. Файлды папкага сактап, анын шилтемесин өз барагыңызга жазыңыз: ${staffUrl(s)}`);
+    return;
+  }
+  const kind: FileKind = "design";
+  if (!staffMayAdd(o, s, kind)) {
     await sendText(s.wa_id, `№${orderId} азыр «${stageLabel(o.stage)}» этабында, макет кошулган жок. Менеджерге айтыңыз.`);
     return;
   }

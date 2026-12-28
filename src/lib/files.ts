@@ -62,8 +62,9 @@ export function filesFor(role: string, o: { ver: number }, files: OrderFile[]): 
 export const isPassed = (o: OrderLike, s: StaffLike) =>
   s.role === "design" && o.route.includes("design") && (o.stage === "approve" || o.stage === "print");
 export const staffSees = (o: OrderLike, s: StaffLike) => o.stage === s.role || isPassed(o, s);
+/** Дизайнер макетти гана жүктөйт. Печать файлы жүктөлбөйт: анын шилтемеси (папкасы) жазылат. */
 export const staffMayAdd = (o: OrderLike, s: StaffLike, kind: FileKind) =>
-  s.role === "design" && (o.stage === "design" ? o.taken_by === s.id && (kind === "design" || kind === "print") : kind === "print" && isPassed(o, s));
+  s.role === "design" && o.stage === "design" && o.taken_by === s.id && kind === "design";
 
 // ---------- Браузерден түз сактагычка жүктөө (чоң файл функция аркылуу өтпөйт) ----------
 export async function startUpload(orderId: number, name: string, size: number) {
