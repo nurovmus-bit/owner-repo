@@ -4,8 +4,9 @@ import { sql } from "@/lib/db";
 import { contactFiles } from "@/lib/files";
 import { dayPlus } from "@/lib/stages";
 import { getDraft } from "@/lib/drafts";
+import ClientPicker from "@/components/ClientPicker";
 import OrderFields from "@/components/OrderFields";
-import { METHODS, attempt, flagCatalog, stockItems, syncReady, type FlagKind, type StockItem } from "@/lib/sync";
+import { METHODS, attempt, flagCatalog, localPhone, stockItems, syncReady, tamgaClientByPhone, type FlagKind, type StockItem, type TClient } from "@/lib/sync";
 import { createOrder } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -30,6 +31,9 @@ export default async function NewOrder({ searchParams }: { searchParams: Promise
   const [flagAll, flagErr0] = ready.notebook ? await attempt(flagCatalog, [] as FlagKind[]) : [[] as FlagKind[], "блокноттун ачкычы коюлган эмес (Жөндөөлөр)"];
   const flagErr = flagErr0;
   const flags = flagAll.map((f) => ({ v: `${f.kind}|${f.size}`, t: `${f.kindName} ${f.sizeName}`, price: f.price }));
+  // Номери Тамгадагы кардарга дал келсе, ошол кардар өзү тандалат; болбосо аты (телефондогу же WhatsApp'тагы) же «Кардар 0555 …»
+  const [picked] = ready.tamga && c ? await attempt(() => tamgaClientByPhone(c.wa_id), null as TClient | null) : [null];
+  const defName = c?.name?.trim() || (c ? `Кардар ${localPhone(c.wa_id)}` : "");
   const dn = parseInt(d?.qty ?? "", 10);
   const init = {
     method: d?.kind === "sub" ? "Сублимация" : d?.kind === "flag" ? "flag" : d?.kind === "dtf" ? "DTF" : "",
@@ -48,8 +52,7 @@ export default async function NewOrder({ searchParams }: { searchParams: Promise
         <input type="hidden" name="draft" value={d?.id ?? ""} />
         <input type="hidden" name="contact" value={c?.id ?? ""} />
         <div className="grid sm:grid-cols-2 gap-4">
-          <label>Кардар<input name="client" required defaultValue={c?.name ?? ""} className={input} /></label>
-          <label>WhatsApp номери<input name="phone" type="tel" defaultValue={c ? `+${c.wa_id}` : ""} placeholder="0700 …" className={input} /></label>
+          <ClientPicker name={defName} phone={c ? `+${c.wa_id}` : ""} picked={picked} tamga={ready.tamga} />
           <label>Эмне жасайбыз<input name="what" required defaultValue={d?.what ?? ""} placeholder="Мисалы, желек 1 × 2 м" className={input} /></label>
           <label>Качан даяр болушу керек<input name="due" type="date" required defaultValue={d?.due ?? dayPlus(2)} className={input} /></label>
         </div>

@@ -48,10 +48,10 @@ export async function createOrder(f: FormData) {
   const route = buildRoute({ design: f.get("design") === "on", cal: method.route === "sub" || method.route === "flag", sew: method.route === "flag" || method.route === "sew" });
   const [o] = await sql<{ id: number }[]>`
     INSERT INTO orders (contact_id, client, phone, what, qty, route, due, total, paid,
-      method, unit, n, price, stock_item_id, stock_label, flag_kind, flag_size)
+      method, unit, n, price, stock_item_id, stock_label, flag_kind, flag_size, tamga_client_id)
     VALUES (${contact}, ${client}, ${normPhone(str(f, "phone"))}, ${what}, ${qty}, ${route}, ${due}, ${total}, 0,
       ${method.v}, ${unit}, ${n}, ${price}, ${stock || null}, ${stock ? str(f, "stock_label").slice(0, 200) : null},
-      ${flagKind || null}, ${flagSize || null})
+      ${flagKind || null}, ${flagSize || null}, ${str(f, "tclient").slice(0, 100) || null})
     RETURNING id`;
   await logEvent(o.id, draft ? "Заказ ачылды (боттун долбоорунан)" : "Заказ ачылды");
   if (draft) await closeDraft(draft, "used", o.id);
