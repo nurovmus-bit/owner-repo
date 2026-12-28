@@ -8,6 +8,7 @@ export default async function Settings() {
   const knowledge = await getKnowledge();
   const enabled = (await getSetting("bot_enabled", "true")) === "true";
   const [tamgaSet, nbSet, nbUrl] = [!!(await getSetting("tamga_token")), !!(await getSetting("notebook_token")), await getSetting("notebook_url")];
+  const dueHour = await getSetting("due_hour", "18");
   const personalPhone = ((await getSetting("personal_phone")) || process.env.PERSONAL_PHONE || "");
   return (
     <div className="h-full overflow-y-auto p-8 max-w-4xl">
@@ -25,6 +26,11 @@ export default async function Settings() {
           <span className="text-sm font-medium">Жеке номериңиз (тааныштар, туугандар жазганда бот ушул номерди берет)</span>
           <input name="personal_phone" defaultValue={personalPhone} placeholder="+996 ..."
             className="w-full max-w-sm rounded-xl border border-slate-300 px-4 py-2 bg-white" />
+        </label>
+        <label className="block space-y-1">
+          <span className="text-sm font-medium">Заказ даяр болчу саат (мөөнөт тилкеси ушул саатка чейин эсептелет)</span>
+          <input name="due_hour" type="number" min="0" max="23" defaultValue={dueHour}
+            className="w-28 rounded-xl border border-slate-300 px-4 py-2 bg-white" />
         </label>
         <textarea name="knowledge" defaultValue={knowledge} rows={24}
           className="w-full rounded-xl border border-slate-300 p-4 font-mono text-sm bg-white" />

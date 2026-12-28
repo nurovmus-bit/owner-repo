@@ -39,6 +39,8 @@ export async function saveKnowledge(formData: FormData) {
   await setSetting("knowledge", String(formData.get("knowledge") ?? ""));
   await setSetting("bot_enabled", formData.get("bot_enabled") ? "true" : "false");
   await setSetting("personal_phone", String(formData.get("personal_phone") ?? "").trim());
+  const dh = Number(formData.get("due_hour"));
+  if (Number.isInteger(dh) && dh >= 0 && dh <= 23) await setSetting("due_hour", String(dh));
   revalidatePath("/settings");
 }
 

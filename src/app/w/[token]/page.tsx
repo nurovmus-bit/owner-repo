@@ -4,7 +4,7 @@ import AutoRefresh from "@/components/AutoRefresh";
 import FileGrid from "@/components/FileGrid";
 import FileUpload from "@/components/FileUpload";
 import WorkClient from "@/components/WorkClient";
-import { DueTag } from "@/components/OrderTags";
+import { DueBar, DueTag } from "@/components/OrderTags";
 import { fmtTime } from "@/components/labels";
 import { filesFor, isPassed, orderFiles } from "@/lib/files";
 import { ensurePrintLink, getEvents, listOrders, staffByToken, type Order } from "@/lib/orders";
@@ -62,6 +62,7 @@ export default async function Work({ params, searchParams }: {
     return (
       <article key={o.id} className="bg-white rounded-2xl border p-4 space-y-3">
         <div className="flex justify-between items-center gap-2"><span className="text-slate-500">№{o.id}</span><DueTag o={o} /></div>
+        <DueBar o={o} />
         <h3 className="text-xl font-bold">{o.client}</h3>
         <p>{o.what}, {o.qty}</p>
         {notes.length > 0 && (

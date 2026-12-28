@@ -1,6 +1,6 @@
 import Link from "next/link";
 import AutoRefresh from "@/components/AutoRefresh";
-import { DueTag, PayTag } from "@/components/OrderTags";
+import { DueBar, DueTag, PayTag } from "@/components/OrderTags";
 import { listOrders } from "@/lib/orders";
 import { listOpenDrafts } from "@/lib/drafts";
 import { dismissDraft } from "./actions";
@@ -88,11 +88,12 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
                   {list.map((o) => {
                     const stuck = Boolean(WORK[s.key]) && !o.taken_by && workMinutes(o.stage_at) >= FIRST_NUDGE;
                     return (
-                    <Link key={o.id} href={`/orders/${o.id}`} className={`block rounded-lg border p-3 space-y-2 ${stuck ? "bg-red-50 border-2 border-red-600" : "bg-white hover:border-emerald-600"}`}>
+                    <Link key={o.id} href={`/orders/${o.id}`} className={`block rounded-lg border p-3 space-y-2 ${stuck ? "bg-red-50 border-2 border-red-600" : daysTo(o.due) < 0 ? "bg-white border-2 border-red-500" : "bg-white hover:border-emerald-600"}`}>
                       <span className="block text-xs text-slate-500">№{o.id}</span>
                       <b className="block">{o.client}</b>
                       <span className="block text-sm text-slate-600">{o.what}, {o.qty}</span>
                       <span className="flex flex-wrap gap-1"><DueTag o={o} /><PayTag o={o} /></span>
+                      <DueBar o={o} />
                       {s.key === "approve" && <span className="block text-xs text-slate-500">{o.fix_at ? "Кардар оңдоону сурады" : o.sent_ver === o.ver ? "Кардардын жообун күтүүдө" : "Кардарга жөнөтүлө элек"}</span>}
                       {WORK[s.key] && <span className={`block text-xs ${stuck ? "text-red-700 font-bold" : "text-slate-500"}`}>{o.taken_name ? `${o.taken_name} иштеп жатат` : "Кабыл алына элек"}</span>}
                     </Link>

@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import FileGrid from "@/components/FileGrid";
 import FilePicker from "@/components/FilePicker";
 import FileUpload from "@/components/FileUpload";
-import { DueTag, PayTag } from "@/components/OrderTags";
+import { DueBar, DueTag, PayTag } from "@/components/OrderTags";
 import SubmitButton from "@/components/SubmitButton";
 import { fmtTime } from "@/components/labels";
 import { contactFiles, designsOf, orderFiles, type FileRow } from "@/lib/files";
@@ -74,6 +74,7 @@ export default async function OrderPage({ params, searchParams }: {
           )}
           {o.phone && <p className="text-sm"><a className="text-emerald-700" href={o.contact_id ? `/c/${o.contact_id}` : `https://wa.me/${o.phone}`}>+{o.phone}</a></p>}
           <div className="flex flex-wrap gap-2"><DueTag o={o} /><PayTag o={o} /></div>
+          <DueBar o={o} />
           <ol className="flex flex-wrap gap-1.5 text-xs">
             {o.route.map((k, i) => (
               <li key={k} className={`rounded-md px-2 py-1 ${i < at || o.stage === "done" ? "bg-green-100 text-green-800" : i === at ? "bg-emerald-700 text-white font-bold" : "bg-slate-100 text-slate-600"}`}>{stageLabel(k)}</li>
