@@ -11,6 +11,7 @@ import { ensurePrintLink, getEvents, listOrders, staffByToken, type Order } from
 import PrintLink from "@/components/PrintLink";
 import { ROLES, WORK, type Stage } from "@/lib/stages";
 import { isWorkTime } from "@/lib/worktime";
+import { PAY_ROLES, attempt, ensureSync, payFor, syncReady, tamgaWorkers, type SyncOrder, type TWorker } from "@/lib/sync";
 
 export const dynamic = "force-dynamic";
 export async function generateMetadata({ params }: { params: Promise<{ token: string }> }): Promise<Metadata> {
@@ -37,6 +38,15 @@ export default async function Work({ params, searchParams }: {
   const mine = all.filter((o) => o.stage === s.role);
   const passed = all.filter((o) => isPassed(o, s));
   const act = `/w/${token}/act`;
+  await ensureSync().catch(() => undefined);
+  // DTF заказдарында печатник жана каландрчы өз акысын жазат (Тамганын айлык бөлүмүнө түшөт)
+  const payer = PAY_ROLES.includes(s.role);
+  const dtf = payer ? (all as SyncOrder[]).filter((o) => o.method === "DTF" && o.route.indexOf(o.stage) >= o.route.indexOf("print")
+    && !(o.stage === "print" && o.taken_by !== s.id)) : [];
+  const tw = (s as { tamga_worker_id?: string | null }).tamga_worker_id;
+  const [workers] = payer && tw && (await syncReady().catch(() => ({ tamga: false }))).tamga ? await attempt(tamgaWorkers, [] as TWorker[]) : [[] as TWorker[]];
+  const myRate = workers.find((w) => w.id === tw)?.rate;
+  const mine2 = await Promise.all(dtf.map(async (o) => ({ o, p: (await payFor(o.id)).find((x) => x.staff_id === s.id) })));
 
   const card = async (o: Order) => {
     const notes = (await getEvents(o.id)).filter((e) => e.kind === "note");
@@ -112,6 +122,27 @@ export default async function Work({ params, searchParams }: {
       {await group("Иштеп жатам", mine.filter((o) => o.taken_by === s.id), "Азыр колуңузда иш жок")}
       {await group("Кабыл алуу керек", mine.filter((o) => !o.taken_by), "Жаңы иш жок")}
       {await group("Бүтүргөнүм", passed)}
+      {payer && mine2.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="text-lg font-bold">Менин акым (DTF)</h2>
+          {mine2.map(({ o, p }) => (
+            <article key={o.id} className="bg-white rounded-2xl border p-4 space-y-2">
+              <div className="flex justify-between gap-2"><b>№{o.id} · {o.client}</b><span className="text-slate-500">{o.qty}</span></div>
+              {p ? (
+                <p className="text-emerald-800">✅ Жазылды: {p.qty} даана{p.rate != null ? ` × ${Number(p.rate)} сом` : ""}{p.sent ? "" : " (Тамгага жөнөтүлүп жатат)"}</p>
+              ) : (
+                <form method="post" action={act} className="flex flex-wrap gap-2 items-end">
+                  <input type="hidden" name="id" value={o.id} />
+                  <input type="hidden" name="a" value="pay" />
+                  <label className="text-sm">Канча даана<input name="qty" type="number" min="1" step="1" required defaultValue={o.n ?? undefined} className="block w-28 min-h-11 rounded-lg border px-3 text-base" /></label>
+                  <label className="text-sm">1 даанага, сом<input name="rate" type="number" min="0" step="0.01" defaultValue={myRate ?? undefined} placeholder="Тамгадагы" className="block w-28 min-h-11 rounded-lg border px-3 text-base" /></label>
+                  <button className="min-h-11 rounded-lg bg-emerald-700 text-white px-4 font-semibold">Жазуу</button>
+                </form>
+              )}
+            </article>
+          ))}
+        </section>
+      )}
       {await group("Башкалар алган", mine.filter((o) => o.taken_by && o.taken_by !== s.id))}
     </div>
   );

@@ -2,13 +2,17 @@ import SubmitButton from "@/components/SubmitButton";
 import { sql } from "@/lib/db";
 import { staffUrl, type Staff } from "@/lib/orders";
 import { ROLES } from "@/lib/stages";
-import { addStaff, createTemplates, removeStaff, renewLink } from "./actions";
+import { attempt, ensureSync, syncReady, tamgaWorkers, type TWorker } from "@/lib/sync";
+import { addStaff, createTemplates, linkTamga, removeStaff, renewLink } from "./actions";
 
 export const dynamic = "force-dynamic";
 
 export default async function StaffPage({ searchParams }: { searchParams: Promise<{ msg?: string }> }) {
   const { msg } = await searchParams;
-  const staff = await sql<Staff[]>`SELECT * FROM staff WHERE active ORDER BY role, id`;
+  await ensureSync().catch(() => undefined);
+  const staff = await sql<(Staff & { tamga_worker_id?: string | null })[]>`SELECT * FROM staff WHERE active ORDER BY role, id`;
+  const tamgaOn = (await syncReady().catch(() => ({ tamga: false }))).tamga;
+  const [workers, wErr] = tamgaOn ? await attempt(tamgaWorkers, [] as TWorker[]) : [[] as TWorker[], ""];
   const input = "mt-1 w-full min-h-11 rounded-lg border bg-white px-3 text-base";
   const box = "bg-white rounded-2xl p-5 space-y-3 text-sm";
   return (
@@ -30,6 +34,18 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
             {s.role !== "mgr" && (
               <label className="block">Жеке шилтемеси (өзүнө гана жибериңиз)<input readOnly value={staffUrl(s)} className={input} /></label>
             )}
+            {(s.role === "print" || s.role === "cal") && workers.length > 0 && (
+              <form action={linkTamga.bind(null, s.id)} className="flex flex-wrap gap-2 items-end">
+                <label className="flex-1 min-w-48">Тамгадагы кызматкер (DTF акысы ушул кишиге жазылат)
+                  <select name="worker" defaultValue={s.tamga_worker_id ?? ""} className={input}>
+                    <option value="">Байланган эмес</option>
+                    {workers.map((w) => <option key={w.id} value={w.id}>{w.name}{w.rate ? ` · ${w.rate} сом` : ""}</option>)}
+                  </select>
+                </label>
+                <SubmitButton plain>Сактоо</SubmitButton>
+              </form>
+            )}
+            {(s.role === "print" || s.role === "cal") && wErr && <p className="text-red-700">Тамганын кызматкерлери ачылган жок: {wErr}</p>}
             <div className="flex flex-wrap gap-2">
               {s.role !== "mgr" && <form action={renewLink.bind(null, s.id)}><SubmitButton plain>Шилтемени алмаштыруу</SubmitButton></form>}
               <form action={removeStaff.bind(null, s.id)}><SubmitButton plain>Өчүрүү</SubmitButton></form>

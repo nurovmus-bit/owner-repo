@@ -4,6 +4,8 @@ import { sql } from "@/lib/db";
 import { contactFiles } from "@/lib/files";
 import { dayPlus } from "@/lib/stages";
 import { getDraft } from "@/lib/drafts";
+import OrderFields from "@/components/OrderFields";
+import { METHODS, attempt, flagCatalog, stockItems, syncReady, type FlagKind, type StockItem } from "@/lib/sync";
 import { createOrder } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -21,6 +23,19 @@ export default async function NewOrder({ searchParams }: { searchParams: Promise
   const files = c ? await contactFiles(c.id) : [];
   // Эски заказдарга кирбеген, акыркы 7 күндө келгендер өзү белгиленип турат
   const { since } = (await sql<{ since: Date }[]>`SELECT now() - interval '7 days' AS since`)[0];
+  const ready = await syncReady().catch(() => ({ tamga: false, notebook: false }));
+  const [stockAll, stockErr] = ready.tamga ? await attempt(stockItems, [] as StockItem[]) : [[] as StockItem[], ""];
+  const stock = stockAll.filter((x) => /футболк/i.test(x.name))
+    .map((x) => ({ id: x.id, label: [x.name, x.color, x.size && `${x.size} р.`].filter(Boolean).join(" · "), qty: x.qty }));
+  const [flagAll, flagErr0] = ready.notebook ? await attempt(flagCatalog, [] as FlagKind[]) : [[] as FlagKind[], "блокноттун ачкычы коюлган эмес (Жөндөөлөр)"];
+  const flagErr = flagErr0;
+  const flags = flagAll.map((f) => ({ v: `${f.kind}|${f.size}`, t: `${f.kindName} ${f.sizeName}`, price: f.price }));
+  const dn = parseInt(d?.qty ?? "", 10);
+  const init = {
+    method: d?.kind === "sub" ? "Сублимация" : d?.kind === "flag" ? "flag" : d?.kind === "dtf" ? "DTF" : "",
+    n: dn > 0 ? String(dn) : "",
+    price: dn > 0 && d?.total ? String(Math.round((d.total / dn) * 100) / 100) : "",
+  };
   const input = "mt-1 w-full min-h-11 rounded-lg border bg-white px-3 text-base";
   return (
     <div className="h-full overflow-y-auto p-4 md:p-8">
@@ -36,8 +51,6 @@ export default async function NewOrder({ searchParams }: { searchParams: Promise
           <label>Кардар<input name="client" required defaultValue={c?.name ?? ""} className={input} /></label>
           <label>WhatsApp номери<input name="phone" type="tel" defaultValue={c ? `+${c.wa_id}` : ""} placeholder="0700 …" className={input} /></label>
           <label>Эмне жасайбыз<input name="what" required defaultValue={d?.what ?? ""} placeholder="Мисалы, желек 1 × 2 м" className={input} /></label>
-          <label>Саны<input name="qty" required defaultValue={d?.qty ?? ""} placeholder="10 даана" className={input} /></label>
-          <label>Жалпы баасы, сом<input name="total" type="number" min="0" required defaultValue={d?.total ?? undefined} className={input} /></label>
           <label>Качан даяр болушу керек<input name="due" type="date" required defaultValue={d?.due ?? dayPlus(2)} className={input} /></label>
         </div>
         {files.length > 0 && (
@@ -46,12 +59,8 @@ export default async function NewOrder({ searchParams }: { searchParams: Promise
             <FilePicker files={files} checked={(f) => f.created_at > since && !files.find((x) => x.id === f.id)?.used} />
           </fieldset>
         )}
-        <fieldset className="space-y-1">
-          <legend className="font-semibold">Кайсы жолдон өтөт</legend>
-          {[["dtf", "DTF: печать гана"], ["sub", "Сублимация, кездеме: печать, каландр"], ["flag", "Желек: печать, каландр, тигүү"]].map(([v, t]) => (
-            <label key={v} className="flex items-center gap-3 min-h-11 text-base"><input type="radio" name="kind" value={v} required defaultChecked={d?.kind === v} className="size-5" />{t}</label>
-          ))}
-        </fieldset>
+        {d?.qty && <p className="text-sm text-slate-500">Бот жазган саны: {d.qty}{d.total ? ` · сумма: ${d.total} сом` : ""}</p>}
+        <OrderFields methods={METHODS.map((m) => ({ v: m.v, t: m.t }))} stock={stock} flags={flags} init={init} stockErr={stockErr} flagErr={flagErr} />
         <label className="flex items-center gap-3 min-h-11 text-base"><input type="checkbox" name="design" defaultChecked={d?.design ?? true} className="size-5" />Дизайн керек (макет даяр болсо, белгини алып салыңыз)</label>
         <SubmitButton>Заказды ачуу</SubmitButton>
       </form>

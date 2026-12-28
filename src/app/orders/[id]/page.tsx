@@ -7,10 +7,12 @@ import { DueTag, PayTag } from "@/components/OrderTags";
 import SubmitButton from "@/components/SubmitButton";
 import { fmtTime } from "@/components/labels";
 import { contactFiles, designsOf, orderFiles, type FileRow } from "@/lib/files";
-import { ensurePrintLink, getEvents, getOrder } from "@/lib/orders";
+import { ensurePrintLink, getEvents } from "@/lib/orders";
+import { sql } from "@/lib/db";
+import { PAY_METHODS, getSyncOrder, methodLabel, payFor, syncReady } from "@/lib/sync";
 import PrintLink from "@/components/PrintLink";
 import { WORK, dayPlus, dm, nextStage, som, stageLabel } from "@/lib/stages";
-import { addPayment, attachFromChat, detachFile, giveOrder, managerNote, savePrintLink, sendToClient, step } from "../actions";
+import { addPayment, attachFromChat, detachFile, giveOrder, managerNote, managerPay, refreshPaid, resync, savePrintLink, sendToClient, step } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +20,7 @@ export default async function OrderPage({ params, searchParams }: {
   params: Promise<{ id: string }>; searchParams: Promise<{ msg?: string }>;
 }) {
   await ensurePrintLink().catch(() => undefined);
-  const o = await getOrder(Number((await params).id));
+  const o = await getSyncOrder(Number((await params).id));
   if (!o) notFound();
   const { msg } = await searchParams;
   const events = await getEvents(o.id);
@@ -36,6 +38,12 @@ export default async function OrderPage({ params, searchParams }: {
   const input = "mt-1 w-full min-h-11 rounded-lg border bg-white px-3 text-base";
   const box = "bg-white rounded-2xl p-5 space-y-3";
   const to = nextStage(o.route, o.stage);
+  const conn = await syncReady().catch(() => ({ tamga: false, notebook: false }));
+  const isFlag = o.method === "flag";
+  const where = isFlag ? "блокнот бот" : "Тамга";
+  const linked = Boolean(o.method) && (isFlag ? conn.notebook : conn.tamga);
+  const pays = o.method === "DTF" ? await payFor(o.id) : [];
+  const payStaff = o.method === "DTF" ? await sql<{ id: number; name: string }[]>`SELECT id, name FROM staff WHERE active AND role IN ('print', 'cal') ORDER BY name` : [];
 
   return (
     <div className="h-full overflow-y-auto p-4 md:p-8">
@@ -45,6 +53,25 @@ export default async function OrderPage({ params, searchParams }: {
         <section className={box}>
           <h1 className="text-2xl font-bold">№{o.id} · {o.client}</h1>
           <p>{o.what}, {o.qty}</p>
+          {o.method && (
+            <p className="text-sm text-slate-600">
+              {methodLabel(o.method)}{o.flag_kind ? ` · ${o.flag_kind} ${o.flag_size ?? ""}` : ""}
+              {o.price != null ? ` · ${o.unit === "meter" ? "1 м" : "1 даана"}: ${Number(o.price)} сом` : ""}
+              {o.stock_label ? ` · 👕 складдан: ${o.stock_label}` : ""}
+            </p>
+          )}
+          {linked && (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              {o.sync_err
+                ? <span className="rounded-md bg-red-100 text-red-800 px-2 py-1">{where}: {o.sync_err}</span>
+                : isFlag
+                  ? <span className="rounded-md bg-slate-100 px-2 py-1">{o.nb_id ? `✅ Блокнотко жазылды${o.nb_number ? ` · ${o.nb_number}` : ""}` : "Блокнотко тапшырганда кетет"}</span>
+                  : <span className="rounded-md bg-slate-100 px-2 py-1">{o.tamga_id ? "✅ Тамгада бар" : "Тамгага жөнөтүлө элек"}</span>}
+              {(o.sync_err || (!isFlag && !o.tamga_id) || (isFlag && o.stage === "done" && !o.nb_id)) && (
+                <form action={resync.bind(null, o.id)}><SubmitButton plain>Кайра жөнөтүү</SubmitButton></form>
+              )}
+            </div>
+          )}
           {o.phone && <p className="text-sm"><a className="text-emerald-700" href={o.contact_id ? `/c/${o.contact_id}` : `https://wa.me/${o.phone}`}>+{o.phone}</a></p>}
           <div className="flex flex-wrap gap-2"><DueTag o={o} /><PayTag o={o} /></div>
           <ol className="flex flex-wrap gap-1.5 text-xs">
@@ -126,6 +153,12 @@ export default async function OrderPage({ params, searchParams }: {
         {o.stage === "ready" && (
           <form action={giveOrder.bind(null, o.id)} className={box}>
             <h2 className="font-bold text-lg">Кардарга тапшыруу</h2>
+            <fieldset className="flex flex-wrap gap-4 text-base">
+              <legend className="text-sm font-semibold mb-1">Кантип төлөдү</legend>
+              {PAY_METHODS.map((m, i) => (
+                <label key={m.v} className="flex items-center gap-2 min-h-11"><input type="radio" name="pay_method" value={m.v} defaultChecked={i === 0} className="size-5" />{m.t}</label>
+              ))}
+            </fieldset>
             {left > 0 && (
               <div className="grid sm:grid-cols-2 gap-4 text-sm">
                 <label>Азыр канча төлөдү, сом<input name="sum" type="number" min="0" max={left} required placeholder={`Калганы ${som(left)}`} className={input} /></label>
@@ -143,13 +176,51 @@ export default async function OrderPage({ params, searchParams }: {
             <span>Калды<b className="block text-lg">{som(left)}</b></span>
           </div>
           {o.stage === "done" && left > 0 && o.debt_due && <p className="text-sm">Карызды төлөөчү күнү: {dm(o.debt_due)}</p>}
-          {left > 0 && o.stage === "done" && (
+          {left > 0 && o.stage === "done" && linked && (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span>Карызды {isFlag ? "блокноттон («Флагга төлөм»)" : "Тамгадан (💰 Төлөм кабыл алуу)"} кабыл алыңыз.</span>
+              <form action={refreshPaid.bind(null, o.id)}><SubmitButton plain>{isFlag ? "Блокноттон" : "Тамгадан"} жаңыртуу</SubmitButton></form>
+            </div>
+          )}
+          {left > 0 && o.stage === "done" && !linked && (
             <form action={addPayment.bind(null, o.id)} className="flex gap-2 items-end">
               <label className="flex-1 text-sm">Карыз төлөндү, сом<input name="sum" type="number" min="1" max={left} required className={input} /></label>
               <SubmitButton>Кошуу</SubmitButton>
             </form>
           )}
         </section>
+
+        {o.method === "DTF" && (
+          <section className={box}>
+            <h2 className="font-bold text-lg">Кызматкерлердин акысы</h2>
+            {pays.length ? (
+              <ul className="text-sm divide-y">
+                {pays.map((p) => (
+                  <li key={p.id} className="py-2 flex justify-between gap-2">
+                    <span>{p.name}: {p.qty} даана{p.rate != null ? ` × ${Number(p.rate)} сом` : " (Тамгадагы акысы менен)"}</span>
+                    <span className="text-slate-500">{p.sent ? "✅ Тамгада" : "жөнөтүлө элек"}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-sm text-slate-600">Печатник жана каландрчы өз акысын барагынан жазат.</p>}
+            {payStaff.length > 0 && (
+              <details>
+                <summary className="min-h-11 flex items-center text-sm font-semibold text-emerald-700 cursor-pointer">Акыны жазуу же оңдоо</summary>
+                <form action={managerPay.bind(null, o.id)} className="grid sm:grid-cols-4 gap-2 items-end text-sm">
+                  <label className="sm:col-span-2">Кызматкер
+                    <select name="staff" required className={input} defaultValue="">
+                      <option value="" disabled>Тандаңыз</option>
+                      {payStaff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                    </select>
+                  </label>
+                  <label>Саны<input name="qty" type="number" min="1" step="1" required defaultValue={o.n ?? undefined} className={input} /></label>
+                  <label>1 даанага, сом<input name="rate" type="number" min="0" step="0.01" placeholder="Тамгадагы" className={input} /></label>
+                  <SubmitButton plain>Сактоо</SubmitButton>
+                </form>
+              </details>
+            )}
+          </section>
+        )}
 
         <section className={box}>
           <h2 className="font-bold text-lg">Тарыхы</h2>

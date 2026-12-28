@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { after } from "next/server";
 import { sql, saveMessage, upsertContact, type Contact } from "./db";
 import { adminUrl, escapeHtml, notifyManagers } from "./telegram";
 import { attachFile, designsOf, filesFor, orderFiles, staffMayAdd, tempUrl, type FileKind, type OrderFile } from "./files";
@@ -75,6 +76,8 @@ export async function moveOrder(o: Order, to: Stage, note: string): Promise<bool
     WHERE id = ${o.id} AND stage = ${o.stage} AND ver = ${o.ver} RETURNING id`;
   if (!rows.length) return false;
   await logEvent(o.id, note);
+  // «Тапшырууга даяр» болгондо Тамгада да «Даяр» болот
+  if (to === "ready") after(() => import("./sync").then((m) => m.syncOrder(o.id)));
   return true;
 }
 

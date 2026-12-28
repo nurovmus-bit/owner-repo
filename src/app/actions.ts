@@ -41,3 +41,15 @@ export async function saveKnowledge(formData: FormData) {
   await setSetting("personal_phone", String(formData.get("personal_phone") ?? "").trim());
   revalidatePath("/settings");
 }
+
+/** Тамга жана блокнот боттун ачкычтары. Бош калтырылса, мурунку ачкыч сакталат; ачкыч эч качан баракка чыгарылбайт. */
+export async function saveIntegrations(formData: FormData) {
+  for (const k of ["tamga_token", "notebook_token"] as const) {
+    const v = String(formData.get(k) ?? "").trim();
+    if (formData.get(`${k}_clear`)) await setSetting(k, "");
+    else if (v) await setSetting(k, v.slice(0, 500));
+  }
+  const url = String(formData.get("notebook_url") ?? "").trim().replace(/\/+$/, "");
+  if (!url || /^https:\/\/[\w.-]+$/.test(url)) await setSetting("notebook_url", url);
+  revalidatePath("/settings");
+}

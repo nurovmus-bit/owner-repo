@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { sql } from "@/lib/db";
 import { TPL_ALERT, TPL_DESIGN, TPL_JOB, TPL_LANG, TPL_READY, newToken, normPhone } from "@/lib/orders";
 import { ROLES } from "@/lib/stages";
+import { ensureSync } from "@/lib/sync";
 import { adminUrl } from "@/lib/telegram";
 import { getWaConfig, graph } from "@/lib/whatsapp";
 
@@ -86,4 +87,12 @@ export async function createTemplates() {
     }
   }
   back(out.join("\n"));
+}
+
+/** Кызматкерди Тамгадагы кызматкер менен байлоо: анын акысы Тамганын айлык бөлүмүнө ошол кишиге түшөт. */
+export async function linkTamga(id: number, f: FormData) {
+  await ensureSync();
+  const w = String(f.get("worker") ?? "").trim().slice(0, 100);
+  await sql`UPDATE staff SET tamga_worker_id = ${w || null} WHERE id = ${id}`;
+  back(w ? "✅ Тамга менен байланды" : "✅ Байланыш алынды");
 }

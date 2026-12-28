@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { sql } from "@/lib/db";
 import { closeDraft } from "@/lib/drafts";
+import { METHODS, PAY_METHODS, ensureSync, pullPaid, recordPay, syncOrder } from "@/lib/sync";
 import { attachFile } from "@/lib/files";
 import { getOrder, logEvent, setPrintLink, toManagers, moveOrder, notifyStage, normPhone, sendDesign } from "@/lib/orders";
 import { dm, WORK, buildRoute, dayPlus, nextStage, prevStage, som, stageLabel, type Stage } from "@/lib/stages";
@@ -25,26 +26,37 @@ async function attachPicked(id: number, contact: number | null, f: FormData) {
 }
 
 export async function createOrder(f: FormData) {
+  await ensureSync();
   const contact = Number(str(f, "contact")) || null;
-  const [client, what, qty, due] = [str(f, "client"), str(f, "what"), str(f, "qty"), str(f, "due")];
-  const total = money(str(f, "total"));
-  const paid = money(str(f, "paid") || "0");
-  const bad = !client || !what || !qty ? "Кардарды, ишти жана санын жазыңыз"
-    : !isDate(due) ? "Даяр боло турган күндү тандаңыз"
-    : Number.isNaN(total) || Number.isNaN(paid) ? "Сумманы сан менен жазыңыз"
-    : paid > total ? "Аванс баасынан көп болбойт" : "";
+  const [client, what, due] = [str(f, "client"), str(f, "what"), str(f, "due")];
+  const method = METHODS.find((m) => m.v === str(f, "method"));
+  const n = Number(str(f, "n"));
+  const price = Number(str(f, "price"));
+  const meter = method?.v === "DTF" || method?.v === "Сублимация";
+  const unit = meter && str(f, "unit") === "meter" ? "meter" : "piece";
+  const total = Math.round(n * price);
   const draft = Number(str(f, "draft")) || 0;
-  if (bad) redirect(`/orders/new?${draft ? `draft=${draft}&` : ""}${contact ? `contact=${contact}&` : ""}msg=${encodeURIComponent(bad)}`);
-  const kind = str(f, "kind");
-  const route = buildRoute({ design: f.get("design") === "on", cal: kind === "sub" || kind === "flag", sew: kind === "flag" });
+  const bad = !client || !what ? "Кардарды жана ишти жазыңыз"
+    : !method ? "Ыкмасын тандаңыз"
+    : !Number.isSafeInteger(n) || n <= 0 || n > 1e6 ? "Санын бүтүн сан менен жазыңыз"
+    : !(price >= 0) || !Number.isSafeInteger(total) || total > 1e9 ? "Баасын сан менен жазыңыз"
+    : !isDate(due) ? "Даяр боло турган күндү тандаңыз" : "";
+  if (bad || !method) redirect(`/orders/new?${draft ? `draft=${draft}&` : ""}${contact ? `contact=${contact}&` : ""}msg=${encodeURIComponent(bad)}`);
+  const [flagKind, flagSize] = method.v === "flag" ? str(f, "flag").split("|") : [];
+  const stock = method.v === "DTF" ? str(f, "stock").slice(0, 100) : "";
+  const qty = `${n} ${unit === "meter" ? "м" : "даана"}`;
+  const route = buildRoute({ design: f.get("design") === "on", cal: method.route === "sub" || method.route === "flag", sew: method.route === "flag" || method.route === "sew" });
   const [o] = await sql<{ id: number }[]>`
-    INSERT INTO orders (contact_id, client, phone, what, qty, route, due, total, paid)
-    VALUES (${contact}, ${client}, ${normPhone(str(f, "phone"))}, ${what}, ${qty}, ${route}, ${due}, ${total}, ${paid})
+    INSERT INTO orders (contact_id, client, phone, what, qty, route, due, total, paid,
+      method, unit, n, price, stock_item_id, stock_label, flag_kind, flag_size)
+    VALUES (${contact}, ${client}, ${normPhone(str(f, "phone"))}, ${what}, ${qty}, ${route}, ${due}, ${total}, 0,
+      ${method.v}, ${unit}, ${n}, ${price}, ${stock || null}, ${stock ? str(f, "stock_label").slice(0, 200) : null},
+      ${flagKind || null}, ${flagSize || null})
     RETURNING id`;
   await logEvent(o.id, draft ? "Заказ ачылды (боттун долбоорунан)" : "Заказ ачылды");
   if (draft) await closeDraft(draft, "used", o.id);
   await attachPicked(o.id, contact, f);
-  if (paid) await logEvent(o.id, `Аванс: ${som(paid)}`, "money");
+  if (method.v !== "flag") after(() => syncOrder(o.id));
   show(o.id);
 }
 
@@ -87,11 +99,13 @@ export async function giveOrder(id: number, f: FormData) {
   const sum = money(str(f, "sum") || "0");
   const left = o.total - o.paid - sum;
   const debtDue = str(f, "debt_due");
+  const payMethod = PAY_METHODS.find((m) => m.v === str(f, "pay_method"))?.v ?? "cash";
+  await ensureSync();
   if (Number.isNaN(sum) || left < 0) return show(id, "Сумманы текшериңиз: калганынан көп болбойт");
   if (left > 0 && (!isDate(debtDue) || debtDue < dayPlus())) return show(id, "Толук төлөнгөн жок: карызды качан төлөй турганын тандаңыз");
   const rows = await sql`
     UPDATE orders SET stage = 'done', done_at = now(), taken_by = NULL, paid = paid + ${sum},
-      debt_due = ${left > 0 ? debtDue : null}
+      debt_due = ${left > 0 ? debtDue : null}, pay_method = ${payMethod}
     WHERE id = ${id} AND stage = 'ready' AND paid = ${o.paid} RETURNING id`;
   if (!rows.length) return show(id, "Заказ ушул арада өзгөрүп кетиптир, кайра караңыз");
   if (sum) await logEvent(id, `Төлөм: ${som(sum)}`, "money");
@@ -104,7 +118,8 @@ export async function giveOrder(id: number, f: FormData) {
     `${o.what}\nСаны: ${o.qty}\nСуммасы: ${som(o.total)}${unit}\n` +
     `Төлөндү: ${som(o.paid + sum)}${sum && o.paid ? ` (азыр ${som(sum)})` : ""}\n` +
     (left ? `Карыз: ${som(left)} — ${dm(debtDue)} чейин төлөйт` : "Толук төлөндү"));
-  show(id);
+  const err = await syncOrder(id);
+  show(id, err ? `Тапшырылды, бирок жөнөтүлгөн жок: ${err}` : "");
 }
 
 export async function managerNote(id: number, f: FormData) {
@@ -139,5 +154,26 @@ export async function dismissDraft(id: number) {
 /** Печать файлы кайда сакталганын жазуу (файлдын өзүн жүктөбөй). */
 export async function savePrintLink(id: number, f: FormData) {
   const err = await setPrintLink(id, str(f, "link"), "Менеджер");
+  show(id, err ?? "");
+}
+
+/** Тамгага же блокнотко кайра жөнөтүү (ката болсо). */
+export async function resync(id: number) {
+  const err = await syncOrder(id);
+  show(id, err ? `Жөнөтүлгөн жок: ${err}` : "Жөнөтүлдү");
+}
+
+/** Карызды Тамгадан/блокноттон кабыл алышат; бул жерде төлөнгөнүн алып келебиз. */
+export async function refreshPaid(id: number) {
+  const err = await pullPaid(id);
+  show(id, err ? `Жаңыртылган жок: ${err}` : "");
+}
+
+/** Менеджер кызматкердин акысын жазат же оңдойт. */
+export async function managerPay(id: number, f: FormData) {
+  const staff = Number(str(f, "staff"));
+  const rate = str(f, "rate");
+  if (!Number.isSafeInteger(staff) || staff <= 0) return show(id, "Кызматкерди тандаңыз");
+  const err = await recordPay(id, staff, Number(str(f, "qty")), rate ? Number(rate) : null, true);
   show(id, err ?? "");
 }

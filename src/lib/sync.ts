@@ -27,7 +27,7 @@ export type SyncOrder = Order & {
   method: string | null; unit: string | null; n: number | null; price: number | null;
   stock_item_id: string | null; stock_label: string | null; flag_kind: string | null; flag_size: string | null;
   pay_method: string | null; tamga_id: string | null; nb_id: string | null; nb_number: string | null;
-  sync_err: string | null; sync_at: Date | null; sent_paid: number; created_at: Date;
+  sync_err: string | null; sync_at: Date | null; sent_paid: number; created_at: Date; tamga_status: string | null;
 };
 export type WorkerPay = { id: number; order_id: number; staff_id: number; name: string; qty: number; rate: number | null; sent: boolean; created_at: Date };
 
@@ -41,7 +41,7 @@ export function ensureSync() {
       ADD COLUMN IF NOT EXISTS flag_kind TEXT, ADD COLUMN IF NOT EXISTS flag_size TEXT, ADD COLUMN IF NOT EXISTS pay_method TEXT,
       ADD COLUMN IF NOT EXISTS tamga_id TEXT, ADD COLUMN IF NOT EXISTS nb_id TEXT, ADD COLUMN IF NOT EXISTS nb_number TEXT,
       ADD COLUMN IF NOT EXISTS sync_err TEXT, ADD COLUMN IF NOT EXISTS sync_at TIMESTAMPTZ,
-      ADD COLUMN IF NOT EXISTS sent_paid INT NOT NULL DEFAULT 0`;
+      ADD COLUMN IF NOT EXISTS sent_paid INT NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS tamga_status TEXT`;
     await sql`ALTER TABLE staff ADD COLUMN IF NOT EXISTS tamga_worker_id TEXT`;
     await sql`CREATE TABLE IF NOT EXISTS worker_pay (
       id BIGSERIAL PRIMARY KEY,
@@ -121,12 +121,16 @@ export async function tamgaWorkers(): Promise<TWorker[]> {
     .filter((x) => x.active !== false)
     .map((x) => ({ id: String(x.id), name: String(x.name ?? ""), rate: Number(x.rate ?? 0), pay_type: String(x.pay_type ?? "") })));
 }
-export type FlagKind = { kind: string; size: string; price: number | null };
+export type FlagKind = { kind: string; kindName: string; size: string; sizeName: string; price: number | null };
 export async function flagCatalog(): Promise<FlagKind[]> {
-  return cached("flags", async () => list(await notebook("/api/public/crm-flag-catalog"), "kinds").flatMap((k) => {
-    const sizes = Array.isArray(k.sizes) ? (k.sizes as Record<string, unknown>[]) : [{ size: k.size, price: k.price }];
-    return sizes.map((s) => ({ kind: String(k.kind ?? k.name ?? ""), size: String(s.size ?? s.name ?? ""), price: s.price == null ? null : Number(s.price) }));
-  }));
+  return cached("flags", async () => list(await notebook("/api/public/crm-flag-catalog"), "kinds").flatMap((k) =>
+    (Array.isArray(k.sizes) ? (k.sizes as Record<string, unknown>[]) : [])
+      .filter((s) => !s.custom)
+      .map((s) => ({
+        kind: String(k.code ?? ""), kindName: String(k.name ?? k.code ?? ""),
+        size: String(s.code ?? ""), sizeName: String(s.name ?? s.code ?? ""),
+        price: s.last_price != null ? Number(s.last_price) : s.standard_price != null ? Number(s.standard_price) : null,
+      }))));
 }
 
 // ---------- Жөнөтүү ----------
@@ -149,7 +153,8 @@ async function saveState(id: number, set: { tamga_id?: string; nb_id?: string; n
 async function syncTamga(o: SyncOrder) {
   const ext = `crm-${o.id}`;
   const warn: string[] = [];
-  const up = await tamga("/api/public/order-intake", {
+  // Тамгада «Тапшырылды» болгон заказды кайра өзгөртүүгө болбойт: андан кийин төлөм жана акы гана жөнөтүлөт
+  const up: Res = o.tamga_status === "delivered" ? {} : await tamga("/api/public/order-intake", {
     action: "upsert_order", id: ext, date: today(o.created_at),
     client_name: o.client, client_phone: o.phone || undefined,
     method: o.method, unit: o.unit ?? "piece", qty: qtyOf(o), price: unitPrice(o), comment: comment(o),
@@ -157,7 +162,10 @@ async function syncTamga(o: SyncOrder) {
   });
   if (Array.isArray(up.warnings)) warn.push(...up.warnings.map(String));
   const st = status(o);
-  if (st !== "in_progress") await tamga("/api/public/order-intake", { action: "set_status", id: ext, status: st });
+  if (st !== "in_progress" && o.tamga_status !== st) {
+    await tamga("/api/public/order-intake", { action: "set_status", id: ext, status: st });
+    await sql`UPDATE orders SET tamga_status = ${st} WHERE id = ${o.id}`;
+  }
   let sent = o.sent_paid;
   if (o.paid > sent) {
     // Бир эле төлөм кайра жөнөтүлсө, Тамга экинчисин жазбайт (id ошол эле)
@@ -251,5 +259,12 @@ export async function recordPay(orderId: number, staffId: number, qty: number, r
       WHERE ${byManager} RETURNING id`;
   if (!rows.length) return "Акыңыз мурун жазылган. Ката болсо менеджерге айтыңыз";
   await logEvent(orderId, `Акы жазылды: ${qty} даана${rate != null ? ` × ${rate} сом` : ""}`);
-  return syncOrder(orderId);
+  // Тамга жооп бербесе да акы сакталып калат; ката заказда көрүнөт, менеджер «Кайра жөнөтүү» басат
+  await syncOrder(orderId);
+  return null;
+}
+
+/** Каталогду алат; ачылбаса бош тизме жана катанын тексти. */
+export async function attempt<T>(load: () => Promise<T>, fallback: T): Promise<[T, string]> {
+  try { return [await load(), ""]; } catch (e) { return [fallback, (e instanceof Error ? e.message : String(e)).slice(0, 150)]; }
 }
