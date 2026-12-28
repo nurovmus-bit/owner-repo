@@ -2,14 +2,14 @@ import Link from "next/link";
 import { sql, type Contact } from "@/lib/db";
 import { STATUS, fmtTime } from "./labels";
 
-export default async function ContactList({ activeId }: { activeId?: number }) {
+export default async function ContactList({ activeId, className = "" }: { activeId?: number; className?: string }) {
   const contacts = await sql<(Contact & { last_body: string | null; saved_name: string | null })[]>`
     SELECT c.*, (SELECT name FROM phonebook p WHERE p.wa_id = c.wa_id) AS saved_name,
                 (SELECT body FROM messages m WHERE m.contact_id = c.id AND m.sender <> 'system'
                  ORDER BY created_at DESC, id DESC LIMIT 1) AS last_body
     FROM contacts c ORDER BY last_message_at DESC LIMIT 200`;
   return (
-    <div className="w-80 shrink-0 border-r border-slate-200 bg-white h-full overflow-y-auto">
+    <div className={`w-full md:w-80 shrink-0 border-r border-slate-200 bg-white h-full overflow-y-auto ${className}`}>
       <div className="px-4 py-4 border-b border-slate-200 font-semibold">Диалогдор ({contacts.length})</div>
       {contacts.length === 0 && (
         <div className="p-6 text-sm text-slate-500">Азырынча диалог жок. «Тест-чат» бөлүмүнөн текшерип көрүңүз.</div>

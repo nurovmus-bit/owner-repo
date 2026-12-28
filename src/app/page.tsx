@@ -8,7 +8,7 @@ export default function Inbox() {
     <div className="flex h-full">
       <AutoRefresh ms={4000} />
       <ContactList />
-      <div className="flex-1 flex items-center justify-center text-slate-400">
+      <div className="hidden md:flex flex-1 items-center justify-center text-slate-400">
         Сол жактан диалогду тандаңыз
       </div>
     </div>
