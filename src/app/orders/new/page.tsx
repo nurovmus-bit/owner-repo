@@ -6,7 +6,7 @@ import { dayPlus } from "@/lib/stages";
 import { getDraft } from "@/lib/drafts";
 import ClientPicker from "@/components/ClientPicker";
 import OrderFields from "@/components/OrderFields";
-import { METHODS, attempt, flagCatalog, localPhone, stockItems, syncReady, tamgaClientByPhone, type FlagKind, type StockItem, type TClient } from "@/lib/sync";
+import { METHODS, attempt, flagCatalog, localPhone, stockItems, syncReady, tamgaClientByPhone, tamgaWorkers, type FlagKind, type StockItem, type TClient, type TWorker } from "@/lib/sync";
 import { createOrder } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -40,6 +40,11 @@ export default async function NewOrder({ searchParams }: { searchParams: Promise
     n: dn > 0 ? String(dn) : "",
     price: dn > 0 && d?.total ? String(Math.round((d.total / dn) * 100) / 100) : "",
   };
+  // Тамгага байланган печатник жана каландрчылар, ставкасы Тамгадан
+  const [tw] = ready.tamga ? await attempt(tamgaWorkers, [] as TWorker[]) : [[] as TWorker[]];
+  const linkedStaff = ready.tamga ? await sql<{ id: number; name: string; tamga_worker_id: string }[]>`
+    SELECT id, name, tamga_worker_id FROM staff WHERE active AND role IN ('print', 'cal') AND tamga_worker_id IS NOT NULL ORDER BY name` : [];
+  const workers = linkedStaff.map((s) => ({ id: s.id, name: s.name, rate: tw.find((w) => w.id === s.tamga_worker_id)?.rate ?? 0 }));
   const input = "mt-1 w-full min-h-11 rounded-lg border bg-white px-3 text-base";
   return (
     <div className="h-full overflow-y-auto p-4 md:p-8">
@@ -51,20 +56,22 @@ export default async function NewOrder({ searchParams }: { searchParams: Promise
         {c?.need && <p className="rounded-lg bg-slate-100 px-3 py-2">Жазышуудан: {c.need}</p>}
         <input type="hidden" name="draft" value={d?.id ?? ""} />
         <input type="hidden" name="contact" value={c?.id ?? ""} />
-        <div className="grid sm:grid-cols-2 gap-4">
-          <ClientPicker name={defName} phone={c ? `+${c.wa_id}` : ""} picked={picked} tamga={ready.tamga} />
-          <label>Эмне жасайбыз<input name="what" required defaultValue={d?.what ?? ""} placeholder="Мисалы, желек 1 × 2 м" className={input} /></label>
-          <label>Качан даяр болушу керек<input name="due" type="date" required defaultValue={d?.due ?? dayPlus(2)} className={input} /></label>
-        </div>
-        {files.length > 0 && (
-          <fieldset className="space-y-2">
-            <legend className="font-semibold">Кардар жиберген сүрөттөр: ушул заказга керектүүсүн белгилеңиз</legend>
-            <FilePicker files={files} checked={(f) => f.created_at > since && !files.find((x) => x.id === f.id)?.used} />
-          </fieldset>
-        )}
+        <ClientPicker name={defName} phone={c ? `+${c.wa_id}` : ""} picked={picked} tamga={ready.tamga} />
+        <label className="block">Дата<input name="odate" type="date" required defaultValue={dayPlus()} max={dayPlus()} className={input} /></label>
         {d?.qty && <p className="text-sm text-slate-500">Бот жазган саны: {d.qty}{d.total ? ` · сумма: ${d.total} сом` : ""}</p>}
-        <OrderFields design={d?.design ?? true} methods={METHODS.map((m) => ({ v: m.v, t: m.t, route: m.route }))} stock={stock} flags={flags} init={init} stockErr={stockErr} flagErr={flagErr} />
-        <SubmitButton>Заказды ачуу</SubmitButton>
+        <OrderFields design={d?.design ?? true} what={d?.what ?? ""} workers={workers} methods={METHODS.map((m) => ({ v: m.v, t: m.t, route: m.route }))} stock={stock} flags={flags} init={init} stockErr={stockErr} flagErr={flagErr}>
+          <label className="block">Качан даяр болушу керек<input name="due" type="date" required defaultValue={d?.due ?? dayPlus(2)} className={input} /></label>
+          {files.length > 0 && (
+            <fieldset className="space-y-2">
+              <legend className="font-semibold">Кардар жиберген сүрөттөр: ушул заказга керектүүсүн белгилеңиз</legend>
+              <FilePicker files={files} checked={(f) => f.created_at > since && !files.find((x) => x.id === f.id)?.used} />
+            </fieldset>
+          )}
+        </OrderFields>
+        <div className="flex gap-2">
+          <SubmitButton>Создать</SubmitButton>
+          <a href={c ? `/c/${c.id}` : "/orders"} className="min-h-11 rounded-lg px-4 py-2 text-sm font-semibold border bg-white flex items-center">Отмена</a>
+        </div>
       </form>
     </div>
   );

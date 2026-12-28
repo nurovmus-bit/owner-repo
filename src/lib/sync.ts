@@ -29,7 +29,7 @@ export type SyncOrder = Order & {
   method: string | null; unit: string | null; n: number | null; price: number | null;
   stock_item_id: string | null; stock_label: string | null; flag_kind: string | null; flag_size: string | null;
   pay_method: string | null; tamga_id: string | null; nb_id: string | null; nb_number: string | null;
-  sync_err: string | null; sync_at: Date | null; sent_paid: number; created_at: Date; tamga_status: string | null; tamga_client_id: string | null;
+  sync_err: string | null; sync_at: Date | null; sent_paid: number; created_at: Date; tamga_status: string | null; tamga_client_id: string | null; cost: string | number | null; odate: string | null;
 };
 export type WorkerPay = { id: number; order_id: number; staff_id: number; name: string; qty: number; rate: number | null; sent: boolean; created_at: Date };
 
@@ -43,7 +43,7 @@ export function ensureSync() {
       ADD COLUMN IF NOT EXISTS flag_kind TEXT, ADD COLUMN IF NOT EXISTS flag_size TEXT, ADD COLUMN IF NOT EXISTS pay_method TEXT,
       ADD COLUMN IF NOT EXISTS tamga_id TEXT, ADD COLUMN IF NOT EXISTS nb_id TEXT, ADD COLUMN IF NOT EXISTS nb_number TEXT,
       ADD COLUMN IF NOT EXISTS sync_err TEXT, ADD COLUMN IF NOT EXISTS sync_at TIMESTAMPTZ,
-      ADD COLUMN IF NOT EXISTS sent_paid INT NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS tamga_status TEXT, ADD COLUMN IF NOT EXISTS tamga_client_id TEXT`;
+      ADD COLUMN IF NOT EXISTS sent_paid INT NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS tamga_status TEXT, ADD COLUMN IF NOT EXISTS tamga_client_id TEXT, ADD COLUMN IF NOT EXISTS cost NUMERIC(12,2), ADD COLUMN IF NOT EXISTS odate DATE`;
     await sql`ALTER TABLE staff ADD COLUMN IF NOT EXISTS tamga_worker_id TEXT`;
     await sql`CREATE TABLE IF NOT EXISTS worker_pay (
       id BIGSERIAL PRIMARY KEY,
@@ -157,9 +157,10 @@ async function syncTamga(o: SyncOrder) {
   const warn: string[] = [];
   // Тамгада «Тапшырылды» болгон заказды кайра өзгөртүүгө болбойт: андан кийин төлөм жана акы гана жөнөтүлөт
   const up: Res = o.tamga_status === "delivered" ? {} : await tamga("/api/public/order-intake", {
-    action: "upsert_order", id: ext, date: today(o.created_at),
+    action: "upsert_order", id: ext, date: o.odate ? String(o.odate).slice(0, 10) : today(o.created_at),
     ...(o.tamga_client_id ? { client_id: o.tamga_client_id } : { client_name: o.client, client_phone: o.phone || undefined }),
     method: o.method === "design" ? "DTF" : o.method, unit: o.unit ?? "piece", qty: qtyOf(o), price: unitPrice(o), comment: comment(o),
+    ...(o.cost != null ? { cost: Number(o.cost) } : {}),
     ...(o.stock_item_id ? { stock_item_id: o.stock_item_id, stock_qty: qtyOf(o) } : {}),
   });
   if (Array.isArray(up.warnings)) warn.push(...up.warnings.map(String));
@@ -291,3 +292,9 @@ export const localPhone = (wa: string) => {
   const d = digits(wa);
   return d.length === 12 && d.startsWith("996") ? `0${d.slice(3, 6)} ${d.slice(6, 9)} ${d.slice(9)}` : d;
 };
+
+/** Тамганын формасындагы «Из прошлого заказа» подсказкасы. */
+export async function tamgaCostHint(method: string, unit: string): Promise<{ cost: number; date?: string } | null> {
+  const r = await tamga(`/api/public/order-intake?cost_hint=1&method=${encodeURIComponent(method)}&unit=${unit}`);
+  return r.cost == null ? null : { cost: Number(r.cost), date: r.date ? String(r.date).slice(0, 10) : undefined };
+}

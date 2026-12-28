@@ -36,10 +36,15 @@ export async function createOrder(f: FormData) {
   const unit = meter && str(f, "unit") === "meter" ? "meter" : "piece";
   const total = Math.round(n * price);
   const draft = Number(str(f, "draft")) || 0;
+  const costRaw = str(f, "cost");
+  const cost = costRaw === "" ? null : Number(costRaw);
+  const odate = str(f, "odate");
   const bad = !client || !what ? "Кардарды жана ишти жазыңыз"
     : !method ? "Ыкмасын тандаңыз"
     : !Number.isSafeInteger(n) || n <= 0 || n > 1e6 ? "Санын бүтүн сан менен жазыңыз"
     : !(price >= 0) || !Number.isSafeInteger(total) || total > 1e9 ? "Баасын сан менен жазыңыз"
+    : cost != null && !(cost >= 0 && cost < 1e7) ? "Себестоимостту сан менен жазыңыз"
+    : !isDate(odate) || odate > dayPlus() ? "Датаны туура тандаңыз"
     : !isDate(due) ? "Даяр боло турган күндү тандаңыз" : "";
   if (bad || !method) redirect(`/orders/new?${draft ? `draft=${draft}&` : ""}${contact ? `contact=${contact}&` : ""}msg=${encodeURIComponent(bad)}`);
   const [flagKind, flagSize] = method.v === "flag" ? str(f, "flag").split("|") : [];
@@ -49,14 +54,25 @@ export async function createOrder(f: FormData) {
   const route = buildRoute({ design: on("design"), print: on("print"), cal: on("cal"), sew: on("sew") });
   const [o] = await sql<{ id: number }[]>`
     INSERT INTO orders (contact_id, client, phone, what, qty, route, due, total, paid,
-      method, unit, n, price, stock_item_id, stock_label, flag_kind, flag_size, tamga_client_id)
+      method, unit, n, price, stock_item_id, stock_label, flag_kind, flag_size, tamga_client_id, cost, odate)
     VALUES (${contact}, ${client}, ${normPhone(str(f, "phone"))}, ${what}, ${qty}, ${route}, ${due}, ${total}, 0,
       ${method.v}, ${unit}, ${n}, ${price}, ${stock || null}, ${stock ? str(f, "stock_label").slice(0, 200) : null},
-      ${flagKind || null}, ${flagSize || null}, ${str(f, "tclient").slice(0, 100) || null})
+      ${flagKind || null}, ${flagSize || null}, ${str(f, "tclient").slice(0, 100) || null}, ${method.v === "flag" ? null : cost}, ${odate})
     RETURNING id`;
   await logEvent(o.id, draft ? "Заказ ачылды (боттун долбоорунан)" : "Заказ ачылды");
   if (draft) await closeDraft(draft, "used", o.id);
   await attachPicked(o.id, contact, f);
+  // Тамганын формасындагыдай кызматкерлер заказ ачканда белгиленсе — акысы ошол замат жазылат (кайра жазылбайт)
+  if (method.v === "DTF") {
+    const staff = await sql<{ id: number; name: string }[]>`SELECT id, name FROM staff WHERE active AND role IN ('print', 'cal') AND tamga_worker_id IS NOT NULL`;
+    for (const s of staff.filter((x) => f.get(`w_${x.id}`) === "on")) {
+      const r = str(f, `wr_${s.id}`);
+      const rate = r === "" ? null : Number(r);
+      if (rate != null && !(rate >= 0 && rate < 1e5)) continue;
+      await sql`INSERT INTO worker_pay (order_id, staff_id, qty, rate) VALUES (${o.id}, ${s.id}, ${n}, ${rate}) ON CONFLICT (order_id, staff_id) DO NOTHING`;
+      await logEvent(o.id, `Акы жазылды (менеджер): ${s.name}, ${n} даана${rate != null ? ` × ${rate} сом` : ""}`);
+    }
+  }
   if (method.v !== "flag") after(() => syncOrder(o.id));
   show(o.id);
 }
