@@ -22,9 +22,9 @@ export const WORK: Partial<Record<Stage, string>> = {
 export const stageLabel = (k: string) => STAGES.find((s) => s.key === k)?.label ?? k;
 
 /** DTF: печать гана. Сублимация/кездеме: + каландр. Желек: + каландр + тигүү. */
-export function buildRoute(o: { design: boolean; cal: boolean; sew: boolean }): Stage[] {
+export function buildRoute(o: { design: boolean; print?: boolean; cal: boolean; sew: boolean }): Stage[] {
   return STAGES.map((s) => s.key).filter((k) =>
-    k === "design" || k === "approve" ? o.design : k === "cal" ? o.cal : k === "sew" ? o.sew : true);
+    k === "design" || k === "approve" ? o.design : k === "print" ? o.print !== false : k === "cal" ? o.cal : k === "sew" ? o.sew : true);
 }
 export const nextStage = (route: Stage[], s: Stage): Stage | undefined => route[route.indexOf(s) + 1];
 export const prevStage = (route: Stage[], s: Stage): Stage | undefined => route[route.indexOf(s) - 1];

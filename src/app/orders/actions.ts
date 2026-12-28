@@ -45,7 +45,8 @@ export async function createOrder(f: FormData) {
   const [flagKind, flagSize] = method.v === "flag" ? str(f, "flag").split("|") : [];
   const stock = method.v === "DTF" ? str(f, "stock").slice(0, 100) : "";
   const qty = `${n} ${unit === "meter" ? "м" : "даана"}`;
-  const route = buildRoute({ design: f.get("design") === "on", cal: method.route === "sub" || method.route === "flag", sew: method.route === "flag" || method.route === "sew" });
+  const on = (k: string) => f.get(k) === "on";
+  const route = buildRoute({ design: on("design"), print: on("print"), cal: on("cal"), sew: on("sew") });
   const [o] = await sql<{ id: number }[]>`
     INSERT INTO orders (contact_id, client, phone, what, qty, route, due, total, paid,
       method, unit, n, price, stock_item_id, stock_label, flag_kind, flag_size, tamga_client_id)
@@ -74,6 +75,22 @@ export async function step(id: number, from: Stage, kind: "next" | "fix" | "back
   if ((await moveOrder(o, to, note)) && !(kind === "back" && to === "ready")) {
     if (fix) await logEvent(id, `Оңдоо керек: ${fix}`, "note");
     after(() => notifyStage(id, kind === "fix" ? `✏️ Макетти оңдоо керек${fix ? `: ${fix.slice(0, 300)}` : ""}` : undefined));
+  }
+  revalidatePath("/orders");
+  show(id);
+}
+
+/** Керексиз этапты заказдын жолунан алып салып, кийинкисине өткөрөт (дизайн өткөрүлсө, бекитүү да кошо). */
+export async function skipStage(id: number, from: Stage) {
+  const o = await getOrder(id);
+  if (!o || o.stage !== from || !WORK[from] && from !== "approve") return show(id, "Заказ ушул арада жылып кетиптир, азыркы абалын караңыз");
+  const drop: Stage[] = from === "design" || from === "approve" ? ["design", "approve"] : [from];
+  const route = o.route.filter((s) => !drop.includes(s));
+  const to = route[o.route.slice(0, o.route.indexOf(from)).filter((s) => !drop.includes(s)).length];
+  if (!to || to === "done") return show(id);
+  if (await moveOrder(o, to, `Менеджер «${stageLabel(from)}» этабын өткөрүп жиберди`)) {
+    await sql`UPDATE orders SET route = ${route} WHERE id = ${id}`;
+    if (to !== "ready") after(() => notifyStage(id));
   }
   revalidatePath("/orders");
   show(id);

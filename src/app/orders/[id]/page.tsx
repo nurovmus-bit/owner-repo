@@ -12,7 +12,7 @@ import { sql } from "@/lib/db";
 import { PAY_METHODS, getSyncOrder, methodLabel, payFor, syncReady } from "@/lib/sync";
 import PrintLink from "@/components/PrintLink";
 import { WORK, dayPlus, dm, nextStage, som, stageLabel } from "@/lib/stages";
-import { addPayment, attachFromChat, detachFile, giveOrder, managerNote, managerPay, refreshPaid, resync, savePrintLink, sendToClient, step } from "../actions";
+import { addPayment, attachFromChat, detachFile, giveOrder, managerNote, managerPay, refreshPaid, resync, savePrintLink, sendToClient, skipStage, step } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -93,9 +93,12 @@ export default async function OrderPage({ params, searchParams }: {
             {to && o.stage !== "ready" && (
               <form action={step.bind(null, o.id, o.stage, "next")}>
                 <SubmitButton plain={Boolean(WORK[o.stage]) || o.stage === "approve"}>
-                  {o.stage === "approve" ? "Макбул" : WORK[o.stage] ? `${WORK[o.stage]} деп белгилөө` : to === "design" ? "Дизайнга бер" : "Печатка бер"}
+                  {o.stage === "approve" ? "Макбул" : WORK[o.stage] ? `${WORK[o.stage]} деп белгилөө` : `«${stageLabel(to)}» этабына бер`}
                 </SubmitButton>
               </form>
+            )}
+            {(WORK[o.stage] || o.stage === "approve") && (
+              <form action={skipStage.bind(null, o.id, o.stage)}><SubmitButton plain>⏭ Бул этапты өткөрүп жиберүү</SubmitButton></form>
             )}
             {at > 0 && <form action={step.bind(null, o.id, o.stage, "back")}><SubmitButton plain>Мурунку этапка кайтаруу</SubmitButton></form>}
           </div>

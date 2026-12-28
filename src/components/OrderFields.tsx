@@ -1,14 +1,15 @@
 "use client";
 
 import { useState } from "react";
+import { defaultStages } from "@/lib/sync-shared";
 
-type Opt = { v: string; t: string };
+type Opt = { v: string; t: string; route: string };
 type Stock = { id: string; label: string; qty: number };
 type Flag = { v: string; t: string; price: number | null };
 
 /** Заказдын ыкмасы, саны, баасы: Тамгадагы форма сыяктуу. Жалпы сумма өзү эсептелет. */
-export default function OrderFields({ methods, stock, flags, init, stockErr, flagErr }: {
-  methods: Opt[]; stock: Stock[]; flags: Flag[];
+export default function OrderFields({ methods, stock, flags, init, stockErr, flagErr, design }: {
+  design: boolean; methods: Opt[]; stock: Stock[]; flags: Flag[];
   init: { method: string; n: string; price: string };
   stockErr?: string; flagErr?: string;
 }) {
@@ -17,6 +18,13 @@ export default function OrderFields({ methods, stock, flags, init, stockErr, fla
   const [price, setPrice] = useState(init.price);
   const [unit, setUnit] = useState("piece");
   const [stockId, setStockId] = useState("");
+  const routeOf = (v: string) => methods.find((m) => m.v === v)?.route ?? "dtf";
+  const [st, setSt] = useState({ design, ...defaultStages(routeOf(init.method)) });
+  const pick = (v: string) => {
+    setMethod(v);
+    const r = routeOf(v);
+    setSt((x) => ({ design: r === "design" ? true : x.design, ...defaultStages(r) }));
+  };
   const total = Math.round((Number(n) || 0) * (Number(price) || 0));
   const meter = method === "DTF" || method === "Сублимация";
   const picked = stock.find((s) => s.id === stockId);
@@ -28,10 +36,22 @@ export default function OrderFields({ methods, stock, flags, init, stockErr, fla
         <div className="grid sm:grid-cols-2 gap-x-4">
           {methods.map((m) => (
             <label key={m.v} className="flex items-center gap-3 min-h-11 text-base">
-              <input type="radio" name="method" value={m.v} required checked={method === m.v} onChange={() => setMethod(m.v)} className="size-5" />{m.t}
+              <input type="radio" name="method" value={m.v} required checked={method === m.v} onChange={() => pick(m.v)} className="size-5" />{m.t}
             </label>
           ))}
         </div>
+      </fieldset>
+
+      <fieldset className="space-y-1">
+        <legend className="font-semibold">Кайсы этаптардан өтөт</legend>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-4">
+          {([["design", "Дизайн"], ["print", "Печать"], ["cal", "Каландр"], ["sew", "Тигүү"]] as const).map(([k, t]) => (
+            <label key={k} className="flex items-center gap-3 min-h-11 text-base">
+              <input type="checkbox" name={k} checked={st[k]} onChange={(e) => setSt((x) => ({ ...x, [k]: e.target.checked }))} className="size-5" />{t}
+            </label>
+          ))}
+        </div>
+        <p className="text-xs text-slate-500">Керек эмес этаптын белгисин алып салыңыз: заказ ал кызматкерге барбай, түз кийинкисине өтөт.{st.design ? " Дизайндан кийин кардар макетти бекитет." : ""}</p>
       </fieldset>
 
       {method === "flag" && (

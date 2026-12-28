@@ -14,7 +14,9 @@ export const METHODS = [
   { v: "Вышивка", t: "Вышивка", route: "dtf" },
   { v: "sewing", t: "Тигүү", route: "sew" },
   { v: "printing_house", t: "Типография", route: "dtf" },
+  { v: "design", t: "Дизайн гана (басуусуз)", route: "design" },
 ] as const;
+
 export const methodLabel = (m: string | null | undefined) => METHODS.find((x) => x.v === m)?.t ?? m ?? "";
 
 export const PAY_METHODS = [
@@ -137,7 +139,7 @@ export async function flagCatalog(): Promise<FlagKind[]> {
 
 const unitPrice = (o: SyncOrder) => (o.price != null ? Number(o.price) : o.n ? o.total / o.n : o.total);
 const qtyOf = (o: SyncOrder) => o.n ?? (parseInt(o.qty, 10) || 1);
-const comment = (o: SyncOrder) => [`CRM №${o.id}`, o.what, o.stock_label].filter(Boolean).join(" · ").slice(0, 1000);
+const comment = (o: SyncOrder) => [`CRM №${o.id}`, o.method === "design" ? "Дизайн гана" : "", o.what, o.stock_label].filter(Boolean).join(" · ").slice(0, 1000);
 const status = (o: SyncOrder) => (o.stage === "done" ? "delivered" : o.stage === "ready" ? "ready" : "in_progress");
 const today = (d: Date | null) => (d ?? new Date()).toLocaleDateString("en-CA", { timeZone: "Asia/Bishkek" });
 
@@ -157,7 +159,7 @@ async function syncTamga(o: SyncOrder) {
   const up: Res = o.tamga_status === "delivered" ? {} : await tamga("/api/public/order-intake", {
     action: "upsert_order", id: ext, date: today(o.created_at),
     ...(o.tamga_client_id ? { client_id: o.tamga_client_id } : { client_name: o.client, client_phone: o.phone || undefined }),
-    method: o.method, unit: o.unit ?? "piece", qty: qtyOf(o), price: unitPrice(o), comment: comment(o),
+    method: o.method === "design" ? "DTF" : o.method, unit: o.unit ?? "piece", qty: qtyOf(o), price: unitPrice(o), comment: comment(o),
     ...(o.stock_item_id ? { stock_item_id: o.stock_item_id, stock_qty: qtyOf(o) } : {}),
   });
   if (Array.isArray(up.warnings)) warn.push(...up.warnings.map(String));

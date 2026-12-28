@@ -63,8 +63,7 @@ export default async function NewOrder({ searchParams }: { searchParams: Promise
           </fieldset>
         )}
         {d?.qty && <p className="text-sm text-slate-500">Бот жазган саны: {d.qty}{d.total ? ` · сумма: ${d.total} сом` : ""}</p>}
-        <OrderFields methods={METHODS.map((m) => ({ v: m.v, t: m.t }))} stock={stock} flags={flags} init={init} stockErr={stockErr} flagErr={flagErr} />
-        <label className="flex items-center gap-3 min-h-11 text-base"><input type="checkbox" name="design" defaultChecked={d?.design ?? true} className="size-5" />Дизайн керек (макет даяр болсо, белгини алып салыңыз)</label>
+        <OrderFields design={d?.design ?? true} methods={METHODS.map((m) => ({ v: m.v, t: m.t, route: m.route }))} stock={stock} flags={flags} init={init} stockErr={stockErr} flagErr={flagErr} />
         <SubmitButton>Заказды ачуу</SubmitButton>
       </form>
     </div>
