@@ -49,6 +49,14 @@ export async function saveKnowledge(formData: FormData) {
     const v = String(formData.get(k) ?? "").trim();
     if (v === "" || (Number(v) >= 0 && Number(v) < 1e6)) await setSetting(k, v);
   }
+  if (formData.has("vacation_from")) {
+    const vf = String(formData.get("vacation_from") ?? "").trim(), vt = String(formData.get("vacation_to") ?? "").trim();
+    const ok = (d: string) => d === "" || /^\d{4}-\d{2}-\d{2}$/.test(d);
+    if (ok(vf) && ok(vt) && (!vf || !vt || vt >= vf)) {
+      await setSetting("vacation_from", vf);
+      await setSetting("vacation_to", vt);
+    }
+  }
   const dh = Number(formData.get("due_hour"));
   if (Number.isInteger(dh) && dh >= 0 && dh <= 23) await setSetting("due_hour", String(dh));
   revalidatePath("/settings");

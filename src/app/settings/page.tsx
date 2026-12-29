@@ -1,4 +1,5 @@
 import { getSetting } from "@/lib/db";
+import { getVacation } from "@/lib/vacation";
 import { getKnowledge, AI_MODEL } from "@/lib/ai";
 import { saveIntegrations, saveKnowledge } from "@/app/actions";
 import { getPayQr, getPayText } from "@/lib/payqr";
@@ -14,6 +15,8 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const enabled = (await getSetting("bot_enabled", "true")) === "true";
   const [tamgaSet, nbSet, nbUrl] = [!!(await getSetting("tamga_token")), !!(await getSetting("notebook_token")), await getSetting("notebook_url")];
   const dueHour = await getSetting("due_hour", "18");
+  const [vacFrom, vacTo] = [await getSetting("vacation_from", ""), await getSetting("vacation_to", "")];
+  const vac = await getVacation();
   const partnerPhone = await getSetting("partner_sew_phone", "");
   const [filmCost, paperCost] = [await getSetting("film_cost_m", ""), await getSetting("paper_cost_m", "")];
   const reviewOn = (await getSetting("review_enabled", "true")) === "true";
@@ -61,6 +64,23 @@ export default async function Settings({ searchParams }: { searchParams: Promise
           </label>
         </div>
         <p className="text-xs text-slate-500 -mt-2">Тапшырууда себестоимость ушуну менен печатник жазган метрден эсептелип сунушталат.</p>
+        <fieldset className="rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-2">
+          <legend className="px-2 text-sm font-semibold">🏖 Эс алуу режими</legend>
+          <div className="flex flex-wrap items-end gap-4">
+            <label className="block space-y-1">
+              <span className="text-sm">Башталат</span>
+              <input name="vacation_from" type="date" defaultValue={vacFrom} className="rounded-xl border border-slate-300 px-4 py-2 bg-white block" />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-sm">Акыркы эс алуу күнү</span>
+              <input name="vacation_to" type="date" defaultValue={vacTo} className="rounded-xl border border-slate-300 px-4 py-2 bg-white block" />
+            </label>
+          </div>
+          <p className="text-sm">
+            {vac ? (vac.active ? "🟢 Азыр эс алуу жүрүп жатат." : "🟡 Эс алуу пландалды.") : "⚪ Өчүк."}{" "}
+            Бот кардарга эс алуу тууралуу айтып, мөөнөттү андан кийин эсептейт (14 күн мурун баштап айта баштайт). Эс алуу күндөрү кызматкерлерге эскертме барбайт. Акыркы күн өткөндө режим өзү өчөт. Өчүрүү үчүн күндөрдү тазалап, сактаңыз.
+          </p>
+        </fieldset>
         <label className="block space-y-1">
           <span className="text-sm font-medium">Заказ даяр болчу саат (мөөнөт тилкеси ушул саатка чейин эсептелет)</span>
           <input name="due_hour" type="number" min="0" max="23" defaultValue={dueHour}

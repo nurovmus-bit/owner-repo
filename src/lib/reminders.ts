@@ -1,6 +1,7 @@
 import { sql } from "./db";
 import { jobText, listOrders, logEvent, sendAlert, sendJob, teamOf, toManagers, type Order, type Staff } from "./orders";
 import { WORK, dueText, stageLabel } from "./stages";
+import { getVacation, reopenAt } from "./vacation";
 import { bishkekDay, isWorkTime, nextWorkDay, nudgeLevel, workMinutes } from "./worktime";
 
 const hm = (m: number) => (m < 60 ? `${m} мүнөт` : `${Math.floor(m / 60)} саат${m % 60 ? ` ${m % 60} мүнөт` : ""}`);
@@ -9,11 +10,16 @@ const hm = (m: number) => (m < 60 ? `${m} мүнөт` : `${Math.floor(m / 60)} �
 export async function runReminders(now = new Date()) {
   const res = { nudged: 0, due: 0, digest: false };
   if (!isWorkTime(now)) return res;
+  // Эс алуу режими: эскертме, мөөнөт кабары, күндүк тизме кетпейт
+  const vac = await getVacation(now);
+  if (vac?.active) return res;
+  // Эс алуудан мурун келген иш эс алуудан кийин нөлдөн эсептелет (дароо «саат сайын» эскертме кетпесин)
+  const lastVac = await lastVacationEnd(now);
   const active = (await listOrders()).filter((o) => o.stage !== "done");
 
   for (const o of active) {
     if (!WORK[o.stage] || o.taken_by) continue;
-    const min = workMinutes(o.stage_at, now);
+    const min = workMinutes(lastVac && o.stage_at < lastVac ? lastVac : o.stage_at, now);
     const level = nudgeLevel(min);
     if (level <= o.nudges) continue;
     const claimed = await sql`UPDATE orders SET nudges = ${level}
@@ -70,4 +76,13 @@ async function digest(active: Order[], today: string) {
     `${o.taken_name ? ` (${o.taken_name})` : WORK[o.stage] ? " (алына элек)" : ""}, ${dueText(o.due)}`);
   if (active.length > 30) lines.push(`… дагы ${active.length - 30}`);
   await toManagers(null, `☀️ Бүгүнкү заказдар: ${active.length}, кечиккени: ${late}\n\n${lines.join("\n")}`);
+}
+
+/** Жакында бүткөн эс алуунун аягы (кийинки күндүн башы), болбосо null. */
+async function lastVacationEnd(now: Date): Promise<Date | null> {
+  const { getSetting } = await import("./db");
+  const to = (await getSetting("vacation_to", "")).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(to)) return null;
+  const end = reopenAt({ from: to, to, active: false, reopen: new Date(Date.parse(`${to}T00:00:00Z`) + 864e5).toISOString().slice(0, 10) });
+  return end <= now && now.getTime() - end.getTime() < 30 * 864e5 ? end : null;
 }

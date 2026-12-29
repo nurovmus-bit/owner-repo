@@ -7,6 +7,7 @@ import { getPayQr, getPayText } from "./payqr";
 import { reviewReply } from "./review";
 import { tempUrl } from "./files";
 import { DEFAULT_KNOWLEDGE, resolveKnowledge } from "./default-knowledge";
+import { getVacation, vacationBlock } from "./vacation";
 import { notifyManagers, escapeHtml, adminUrl } from "./telegram";
 
 export const AI_MODEL = process.env.AI_MODEL ?? "anthropic/claude-sonnet-5.5";
@@ -220,6 +221,7 @@ async function replyOnce(contactId: number): Promise<string | null> {
     model: AI_MODEL,
     instructions:
       buildInstructions(knowledge, contact) +
+      vacationBlock(await getVacation()) +
       personalBlock(savedName) +
       sportBlock(partnerPhone) +
       (known ? knownBlock(aiReplies === 0) : "") +
