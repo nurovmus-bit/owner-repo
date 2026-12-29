@@ -11,7 +11,7 @@ import { ensurePrintLink, getEvents, sharesFor, usageFor, usageSummary } from "@
 import TzForm from "@/components/TzForm";
 import TzView from "@/components/TzView";
 import { defaultTzKind, tzFilled } from "@/lib/tz";
-import { sql } from "@/lib/db";
+import { getSetting, sql } from "@/lib/db";
 import { PAY_METHODS, getSyncOrder, methodLabel, payFor, syncReady } from "@/lib/sync";
 import { WORK, dayPlus, dm, nextStage, som, stageLabel } from "@/lib/stages";
 import { addPayment, attachFromChat, detachFile, giveOrder, managerNote, managerPay, refreshPaid, resync, saveTz, sendToClient, setRoute, jumpTo, skipStage, step } from "../actions";
@@ -48,6 +48,14 @@ export default async function OrderPage({ params, searchParams }: {
   const usage = await usageFor(o.id);
   const shares = o.method === "DTF" ? await sharesFor(o.id) : [];
   const sum = usageSummary(usage);
+  // Себестоимость сунушу: печатник жазган метр × жөндөөлөрдөгү 1 метрдин наркы ÷ заказдын саны
+  const [fc, pc] = [Number(await getSetting("film_cost_m", "")) || 0, Number(await getSetting("paper_cost_m", "")) || 0];
+  const fm = usage.filter((u) => !u.result).reduce((a, u) => a + (u.film ?? 0), 0);
+  const pm = usage.filter((u) => !u.result).reduce((a, u) => a + (u.paper ?? 0), 0);
+  const costAll = Math.round((fm * fc + pm * pc) * 100) / 100;
+  const units = o.meters != null ? Number(o.meters) : o.n ?? 0;
+  const costHint = costAll && units ? Math.round((costAll / units) * 100) / 100 : null;
+  const unitName = o.unit === "meter" ? "1 м" : "1 даана";
   const useBox = (
     <div className="rounded-lg bg-slate-100 px-3 py-2 text-sm space-y-1">
       <p><b>📏 Кеткен материал:</b> {sum.used || <span className="text-slate-500">печатник жаза элек</span>}</p>
@@ -157,7 +165,7 @@ export default async function OrderPage({ params, searchParams }: {
           </div>
           <p className="text-xs text-slate-500">Печатник, дизайнер, каландрчы жана тигүүчү ушуну өз барагында эң жогоруда көрөт, WhatsApp кабарына да кыскача кошулат.</p>
           {open
-            ? <TzForm action={saveTz.bind(null, o.id)} tz={o.tz ?? {}} link={o.print_link ?? ""} defKind={defaultTzKind(o.method)} />
+            ? <TzForm action={saveTz.bind(null, o.id)} tz={o.tz ?? {}} link={o.print_link ?? ""} defKind={defaultTzKind(o.method, o.unit)} />
             : <TzView tz={o.tz} link={o.print_link} />}
           {usage.length > 0 && useBox}
         </section>
@@ -200,6 +208,15 @@ export default async function OrderPage({ params, searchParams }: {
           <form action={giveOrder.bind(null, o.id)} className={box}>
             <h2 className="font-bold text-lg">Кардарга тапшыруу</h2>
             {useBox}
+            {!isFlag && (
+              <label className="block text-sm">Себестоимость, сом ({unitName} үчүн) — Тамгага кетет
+                <input name="cost" type="number" min="0" step="0.01" defaultValue={o.cost != null ? Number(o.cost) : costHint ?? undefined} placeholder="Бош калса, Тамга өзү коёт" className={input} />
+                <span className="block mt-1 text-xs text-slate-500">
+                  {costAll ? `Эсеп: ${[fm && `пленка ${fm} м × ${fc}`, pm && `кагаз ${pm} м × ${pc}`].filter(Boolean).join(" + ")} = ${costAll} сом${costHint != null ? ` → ${unitName}: ${costHint} сом` : ""}`
+                    : (fc || pc) ? "Печатник метр жазган эмес — өзүңүз жазыңыз" : "1 метрдин наркын Билим базасынан коюп койсоңуз, бул жерде өзү эсептелет"}
+                </span>
+              </label>
+            )}
             <fieldset className="flex flex-wrap gap-4 text-base">
               <legend className="text-sm font-semibold mb-1">Кантип төлөдү</legend>
               {PAY_METHODS.map((m, i) => (

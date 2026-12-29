@@ -26,7 +26,7 @@ export type SyncOrder = Order & {
   method: string | null; unit: string | null; n: number | null; price: number | null;
   stock_item_id: string | null; stock_label: string | null; flag_kind: string | null; flag_size: string | null;
   pay_method: string | null; tamga_id: string | null; nb_id: string | null; nb_number: string | null;
-  sync_err: string | null; sync_at: Date | null; sent_paid: number; created_at: Date; tamga_status: string | null; tamga_client_id: string | null; cost: string | number | null; odate: string | null;
+  sync_err: string | null; sync_at: Date | null; sent_paid: number; created_at: Date; tamga_status: string | null; tamga_client_id: string | null; cost: string | number | null; odate: string | null; meters?: string | number | null;
 };
 export type WorkerPay = { id: number; order_id: number; staff_id: number; name: string; qty: number; rate: number | null; sent: boolean; created_at: Date };
 
@@ -40,7 +40,7 @@ export function ensureSync() {
       ADD COLUMN IF NOT EXISTS flag_kind TEXT, ADD COLUMN IF NOT EXISTS flag_size TEXT, ADD COLUMN IF NOT EXISTS pay_method TEXT,
       ADD COLUMN IF NOT EXISTS tamga_id TEXT, ADD COLUMN IF NOT EXISTS nb_id TEXT, ADD COLUMN IF NOT EXISTS nb_number TEXT,
       ADD COLUMN IF NOT EXISTS sync_err TEXT, ADD COLUMN IF NOT EXISTS sync_at TIMESTAMPTZ,
-      ADD COLUMN IF NOT EXISTS sent_paid INT NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS tamga_status TEXT, ADD COLUMN IF NOT EXISTS tamga_client_id TEXT, ADD COLUMN IF NOT EXISTS cost NUMERIC(12,2), ADD COLUMN IF NOT EXISTS odate DATE`;
+      ADD COLUMN IF NOT EXISTS sent_paid INT NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS tamga_status TEXT, ADD COLUMN IF NOT EXISTS tamga_client_id TEXT, ADD COLUMN IF NOT EXISTS cost NUMERIC(12,2), ADD COLUMN IF NOT EXISTS odate DATE, ADD COLUMN IF NOT EXISTS meters NUMERIC(12,2)`;
     await sql`ALTER TABLE contacts ADD COLUMN IF NOT EXISTS pay_claim_at TIMESTAMPTZ`;
     // Бир жолу: сайтта заказы бар, бирок статусу «сүйлөшүүдө» калган кардарлар → «Сатылды»
     if ((await getSetting("migr_won_from_orders_v1")) !== "done") {
@@ -166,7 +166,7 @@ export async function flagCatalog(): Promise<FlagKind[]> {
 // ---------- Жөнөтүү ----------
 
 const unitPrice = (o: SyncOrder) => (o.price != null ? Number(o.price) : o.n ? o.total / o.n : o.total);
-const qtyOf = (o: SyncOrder) => o.n ?? (parseInt(o.qty, 10) || 1);
+const qtyOf = (o: SyncOrder) => (o.meters != null ? Number(o.meters) : o.n ?? (parseInt(o.qty, 10) || 1));
 const comment = (o: SyncOrder) => [`CRM №${o.id}`, o.method === "design" ? "Дизайн гана" : "", o.what, o.stock_label].filter(Boolean).join(" · ").slice(0, 1000);
 const status = (o: SyncOrder) => (o.stage === "done" ? "delivered" : o.stage === "ready" ? "ready" : "in_progress");
 const today = (d: Date | null) => (d ?? new Date()).toLocaleDateString("en-CA", { timeZone: "Asia/Bishkek" });
@@ -181,6 +181,8 @@ async function saveState(id: number, set: { tamga_id?: string; nb_id?: string; n
 
 /** Тамгадагы заказды биздин абалга келтирет: ачуу/жаңыртуу, статус, жаңы төлөмдөр, кызматкерлердин акысы. */
 async function syncTamga(o: SyncOrder) {
+  // DTF пленка: метри белгисиз болсо, печатник жазганча Тамгага жөнөтпөйбүз
+  if (o.method === "DTF" && o.unit === "meter" && o.meters == null && !o.n) return;
   const ext = `crm-${o.id}`;
   const warn: string[] = [];
   // Тамгада «Тапшырылды» болгон заказды кайра өзгөртүүгө болбойт: андан кийин төлөм жана акы гана жөнөтүлөт

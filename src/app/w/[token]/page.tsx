@@ -171,15 +171,17 @@ const num = "block w-28 min-h-11 rounded-lg border px-2 text-base";
 /** Печатник: кеткен кагаз/пленка сөзсүз; DTFте ким жабыштырганын тандайт. */
 function PrintFields({ o, me, cals }: { o: Order; me: { id: number; name: string }; cals: { id: number; name: string }[] }) {
   const dtf = (o as SyncOrder).method === "DTF";
+  const film = dtf && (o as SyncOrder).unit === "meter";
   return (
     <div className="rounded-lg border-2 border-emerald-200 bg-emerald-50 p-3 space-y-2">
       <p className="font-semibold">📏 Кеткен материал (сөзсүз)</p>
       <div className="flex flex-wrap gap-2">
-        <label className="text-sm">{dtf ? "DTF пленка, м" : "Кагаз, м"}<input name={dtf ? "use_film" : "use_paper"} type="number" min="0.01" step="0.01" inputMode="decimal" required className={num} /></label>
+        <label className="text-sm">{film ? "Басылган пленка, м (кардар ушуну төлөйт)" : dtf ? "DTF пленка, м" : "Кагаз, м"}<input name={dtf ? "use_film" : "use_paper"} type="number" min="0.01" step="0.01" inputMode="decimal" required className={num} /></label>
         <label className="text-sm">Брак, м<input name="use_waste" type="number" min="0" step="0.01" inputMode="decimal" className={num} /></label>
       </div>
       <input name="use_reason" maxLength={300} placeholder="Брак болсо, себеби" className="w-full min-h-11 rounded-lg border px-3 text-base" />
-      {dtf && <PressPick people={[{ id: me.id, name: `Өзүм (${me.name})` }, ...cals]} filmOnly={(o as SyncOrder).unit === "meter"} />}
+      {film && <p className="text-sm text-slate-600">Кардар пленка бойдон алат. Так метрди жазыңыз: сумма ошону менен эсептелет.</p>}
+      {dtf && !film && <PressPick people={[{ id: me.id, name: `Өзүм (${me.name})` }, ...cals]} filmOnly={(o as SyncOrder).unit === "meter"} />}
     </div>
   );
 }

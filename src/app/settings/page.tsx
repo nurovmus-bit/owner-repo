@@ -15,6 +15,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const [tamgaSet, nbSet, nbUrl] = [!!(await getSetting("tamga_token")), !!(await getSetting("notebook_token")), await getSetting("notebook_url")];
   const dueHour = await getSetting("due_hour", "18");
   const partnerPhone = await getSetting("partner_sew_phone", "");
+  const [filmCost, paperCost] = [await getSetting("film_cost_m", ""), await getSetting("paper_cost_m", "")];
   const reviewOn = (await getSetting("review_enabled", "true")) === "true";
   const reportOn = (await getSetting("daily_report_enabled", "true")) === "true";
   const personalPhone = ((await getSetting("personal_phone")) || process.env.PERSONAL_PHONE || "");
@@ -49,6 +50,17 @@ export default async function Settings({ searchParams }: { searchParams: Promise
           <input name="partner_sew_phone" defaultValue={partnerPhone} placeholder="+996 ..."
             className="w-full max-w-sm rounded-xl border border-slate-300 px-4 py-2 bg-white" />
         </label>
+        <div className="flex flex-wrap gap-4">
+          <label className="block space-y-1">
+            <span className="text-sm font-medium">1 м DTF пленканын өздүк наркы, сом</span>
+            <input name="film_cost_m" type="number" min="0" step="0.01" defaultValue={filmCost} className="w-40 rounded-xl border border-slate-300 px-4 py-2 bg-white block" />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-sm font-medium">1 м сублимация кагазынын өздүк наркы, сом</span>
+            <input name="paper_cost_m" type="number" min="0" step="0.01" defaultValue={paperCost} className="w-40 rounded-xl border border-slate-300 px-4 py-2 bg-white block" />
+          </label>
+        </div>
+        <p className="text-xs text-slate-500 -mt-2">Тапшырууда себестоимость ушуну менен печатник жазган метрден эсептелип сунушталат.</p>
         <label className="block space-y-1">
           <span className="text-sm font-medium">Заказ даяр болчу саат (мөөнөт тилкеси ушул саатка чейин эсептелет)</span>
           <input name="due_hour" type="number" min="0" max="23" defaultValue={dueHour}

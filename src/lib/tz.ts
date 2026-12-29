@@ -13,11 +13,12 @@ const COMMON_END: TzField[] = [
 
 export const TZ_KINDS: { v: string; t: string; fields: TzField[] }[] = [
   { v: "dtf_wear", t: "DTF · кийимге", fields: [
+    { k: "model", t: "Модели / дизайн", ph: "Moncler логотиби, көкүрөктө" },
     { k: "places", t: "Кайсы жерге жана өлчөмү", type: "places" },
-    { k: "item", t: "Буюм жана түсү", ph: "Ак пахта футболка, 180 г" },
-    { k: "sizes", t: "Размерлер жана саны", ph: "S-5 · M-10 · L-5" },
+    { k: "item", t: "Буюм", ph: "Пахта футболка, 180 г" },
+    { k: "colors", t: "Түстөрү, размерлери жана саны", type: "area", ph: "Ак — 600: S-100 M-300 L-200\nКара — 400: M-200 L-200" },
   ] },
-  { v: "dtf_sticker", t: "DTF · наклейка (рулон)", fields: [
+  { v: "dtf_sticker", t: "DTF · пленка (рулон, наклейка)", fields: [
     { k: "st_size", t: "Бир наклейканын өлчөмү", ph: "8 × 8 см" },
     { k: "st_n", t: "Канча даана", ph: "500" },
     { k: "st_cut", t: "Кесүү", type: "choice", opts: ["Ар бирин өзүнчө кесүү", "Рулон бойдон, кеспей"] },
@@ -44,8 +45,8 @@ export const TZ_KINDS: { v: string; t: string; fields: TzField[] }[] = [
 
 export const tzFields = (kind: string) => [...COMMON_TOP, ...(TZ_KINDS.find((x) => x.v === kind)?.fields ?? []), ...COMMON_END];
 export const tzKindLabel = (k?: string) => TZ_KINDS.find((x) => x.v === k)?.t ?? "";
-export const defaultTzKind = (method?: string | null) =>
-  method === "Сублимация" ? "sub_roll" : method === "flag" ? "flag" : method === "sewing" ? "sub_cut" : "dtf_wear";
+export const defaultTzKind = (method?: string | null, unit?: string | null) =>
+  method === "DTF" && unit === "meter" ? "dtf_sticker" : method === "Сублимация" ? "sub_roll" : method === "flag" ? "flag" : method === "sewing" ? "sub_cut" : "dtf_wear";
 
 /** Белгиленген жерлер жана өлчөмдөрү: [["Алды","25×30"], …] */
 export const tzPlaces = (tz: Tz) =>

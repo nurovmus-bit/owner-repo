@@ -119,8 +119,9 @@ export async function finishOrder(id: number, s: Staff, f?: FormData): Promise<s
   if (s.role === "print") {
     const dtf = method === "DTF";
     if (meters(f!.get(dtf ? "use_film" : "use_paper")) == null) return dtf ? "Кеткен DTF пленканы жазыңыз (канча метр)" : "Кеткен кагазды жазыңыз (канча метр)";
+    const filmOrder = dtf && (o as Order & { unit?: string | null }).unit === "meter";
     if (dtf) {
-      filmOnly = f!.get("film_only") === "1";
+      filmOnly = filmOrder || f!.get("film_only") === "1";
       if (!filmOnly) {
         const cals = await sql<{ id: number }[]>`SELECT id FROM staff WHERE role = 'cal' AND active`;
         for (const id of [s.id, ...cals.map((c) => c.id)]) if (f!.get(`pr_${id}`) === "1") shares.push(id);
@@ -158,7 +159,20 @@ export async function finishOrder(id: number, s: Staff, f?: FormData): Promise<s
     }
     return null;
   }
+  // DTF пленка метр менен: печатник жазган метр заказдын саны болот, сумма кайра эсептелет
+  let filmMsg = "";
+  if (s.role === "print" && method === "DTF" && (o as Order & { unit?: string | null }).unit === "meter") {
+    const m = meters(f!.get("use_film"))!;
+    const price = Number((o as Order & { price?: string | number | null }).price ?? 0);
+    const calc = Math.round(m * price);
+    const total = Math.max(calc, o.paid);
+    await sql`UPDATE orders SET meters = ${m}, qty = ${`${m} м`}, total = ${total} WHERE id = ${id}`;
+    await logEvent(id, `Печатник жазды: ${m} м пленка → сумма ${som(calc)}`, "money");
+    filmMsg = `🎞 №${id} · ${o.client}: ${m} м пленка басылды.\nКардардан: ${som(calc)} (${m} × ${price} сом)` +
+      (o.paid > calc ? `\n⚠️ Төлөнгөнү (${som(o.paid)}) сумманан көп — ашыгын кайтаруу керек` : o.paid ? `\nТөлөнгөнү: ${som(o.paid)}, калганы: ${som(calc - o.paid)}` : "");
+  }
   if (!(await moveOrder(o, to, note))) return `№${id} заказ жылып кеткен`;
+  if (filmMsg) await toManagers(o, filmMsg);
   if (s.role === "print") {
     await addUsage(id, s.name, s.id, f!);
     if (filmOnly) {
@@ -237,7 +251,7 @@ export function ensurePrintLink() {
       film NUMERIC(10,2), paper NUMERIC(10,2), fabric NUMERIC(10,2), waste NUMERIC(10,2), reason TEXT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now())`;
     await sql`ALTER TABLE material_use ADD COLUMN IF NOT EXISTS result TEXT, ADD COLUMN IF NOT EXISTS sizes TEXT`;
-    await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS presser_id BIGINT, ADD COLUMN IF NOT EXISTS film_only BOOLEAN NOT NULL DEFAULT FALSE`;
+    await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS presser_id BIGINT, ADD COLUMN IF NOT EXISTS meters NUMERIC(12,2), ADD COLUMN IF NOT EXISTS film_only BOOLEAN NOT NULL DEFAULT FALSE`;
     await sql`CREATE TABLE IF NOT EXISTS press_share (
       order_id BIGINT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
       staff_id BIGINT NOT NULL REFERENCES staff(id),

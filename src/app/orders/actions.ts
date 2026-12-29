@@ -31,26 +31,26 @@ export async function createOrder(f: FormData) {
   const contact = Number(str(f, "contact")) || null;
   const [client, what, due] = [str(f, "client"), str(f, "what"), str(f, "due")];
   const method = METHODS.find((m) => m.v === str(f, "method"));
-  const n = Number(str(f, "n"));
   const price = Number(str(f, "price"));
   const meter = method?.v === "DTF" || method?.v === "Сублимация";
   const unit = meter && str(f, "unit") === "meter" ? "meter" : "piece";
-  const total = Math.round(n * price);
+  // DTF пленка (метр менен): метри белгисиз болушу мүмкүн — печатник так жазат
+  const film = method?.v === "DTF" && unit === "meter";
+  const n = film && !str(f, "n") ? null : Number(str(f, "n"));
+  const total = n == null ? 0 : Math.round(n * price);
   const draft = Number(str(f, "draft")) || 0;
-  const costRaw = str(f, "cost");
-  const cost = costRaw === "" ? null : Number(costRaw);
+  const cost = null; // себестоимость тапшырууда жазылат
   const odate = str(f, "odate");
   const bad = !client || !what ? "Кардарды жана ишти жазыңыз"
     : !method ? "Ыкмасын тандаңыз"
-    : !Number.isSafeInteger(n) || n <= 0 || n > 1e6 ? "Санын бүтүн сан менен жазыңыз"
+    : n != null && (!Number.isSafeInteger(n) || n <= 0 || n > 1e6) ? "Санын бүтүн сан менен жазыңыз"
     : !(price >= 0) || !Number.isSafeInteger(total) || total > 1e9 ? "Баасын сан менен жазыңыз"
-    : cost != null && !(cost >= 0 && cost < 1e7) ? "Себестоимостту сан менен жазыңыз"
     : !isDate(odate) || odate > dayPlus() ? "Датаны туура тандаңыз"
     : !isDate(due) ? "Даяр боло турган күндү тандаңыз" : "";
   if (bad || !method) redirect(`/orders/new?${draft ? `draft=${draft}&` : ""}${contact ? `contact=${contact}&` : ""}msg=${encodeURIComponent(bad)}`);
   const [flagKind, flagSize] = method.v === "flag" ? str(f, "flag").split("|") : [];
   const stock = method.v === "DTF" ? str(f, "stock").slice(0, 100) : "";
-  const qty = `${n} ${unit === "meter" ? "м" : "даана"}`;
+  const qty = n == null ? "метри печатта такталат" : `${n}${film ? " м (болжол)" : unit === "meter" ? " м" : " даана"}`;
   const on = (k: string) => f.get(k) === "on";
   const route = buildRoute({ design: on("design"), print: on("print"), cal: on("cal"), sew: on("sew") });
   const [o] = await sql<{ id: number }[]>`
@@ -61,12 +61,14 @@ export async function createOrder(f: FormData) {
       ${flagKind || null}, ${flagSize || null}, ${str(f, "tclient").slice(0, 100) || null}, ${method.v === "flag" ? null : cost}, ${odate})
     RETURNING id`;
   await logEvent(o.id, draft ? "Заказ ачылды (боттун долбоорунан)" : "Заказ ачылды");
+  const tz = tzFromForm(f);
+  if (tzFilled(tz) || str(f, "tz_link")) await setTz(o.id, tz, str(f, "tz_link"), "Менеджер");
   // Заказ ачылды — кардар «Сатылды» болот (жеке байланыштар өзгөрбөйт)
   if (contact) await sql`UPDATE contacts SET status = 'won', lost_reason = NULL WHERE id = ${contact} AND status <> 'personal'`;
   if (draft) await closeDraft(draft, "used", o.id);
   await attachPicked(o.id, contact, f);
   // Тамганын формасындагыдай кызматкерлер заказ ачканда белгиленсе — акысы ошол замат жазылат (кайра жазылбайт)
-  if (method.v === "DTF") {
+  if (method.v === "DTF" && !film && n != null) {
     const staff = await sql<{ id: number; name: string }[]>`SELECT id, name FROM staff WHERE active AND role IN ('print', 'cal') AND tamga_worker_id IS NOT NULL`;
     for (const s of staff.filter((x) => f.get(`w_${x.id}`) === "on")) {
       const r = str(f, `wr_${s.id}`);
@@ -169,6 +171,9 @@ export async function giveOrder(id: number, f: FormData) {
   if (!o || o.stage !== "ready") return show(id);
   const sum = money(str(f, "sum") || "0");
   const left = o.total - o.paid - sum;
+  const costRaw = str(f, "cost");
+  const cost = costRaw === "" ? null : Number(costRaw);
+  if (cost != null && !(cost >= 0 && cost < 1e7)) return show(id, "Себестоимостту сан менен жазыңыз");
   const debtDue = str(f, "debt_due");
   const payMethod = PAY_METHODS.find((m) => m.v === str(f, "pay_method"))?.v ?? "cash";
   await ensureSync();
@@ -176,7 +181,7 @@ export async function giveOrder(id: number, f: FormData) {
   if (left > 0 && (!isDate(debtDue) || debtDue < dayPlus())) return show(id, "Толук төлөнгөн жок: карызды качан төлөй турганын тандаңыз");
   const rows = await sql`
     UPDATE orders SET stage = 'done', done_at = now(), taken_by = NULL, paid = paid + ${sum},
-      debt_due = ${left > 0 ? debtDue : null}, pay_method = ${payMethod}
+      debt_due = ${left > 0 ? debtDue : null}, pay_method = ${payMethod}, cost = COALESCE(${cost}, cost)
     WHERE id = ${id} AND stage = 'ready' AND paid = ${o.paid} RETURNING id`;
   if (!rows.length) return show(id, "Заказ ушул арада өзгөрүп кетиптир, кайра караңыз");
   if (sum) await logEvent(id, `Төлөм: ${som(sum)}`, "money");

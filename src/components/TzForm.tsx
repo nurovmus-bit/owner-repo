@@ -4,14 +4,14 @@ import { useState } from "react";
 import SubmitButton from "@/components/SubmitButton";
 import { PLACES, TZ_KINDS, tzFields, type Tz } from "@/lib/tz";
 
-/** Менеджер ТЗни толтурат: иштин түрүн тандаса, ошол түрдүн талаалары чыгат. */
-export default function TzForm({ action, tz, link, defKind }: { action: (f: FormData) => void; tz: Tz; link: string; defKind: string }) {
+/** ТЗнин талаалары (форманын ичинде): иштин түрүн тандаса, ошол түрдүн талаалары чыгат. */
+export function TzFields({ tz, link, defKind }: { tz: Tz; link: string; defKind: string }) {
   const [kind, setKind] = useState(tz.kind || defKind);
   const [on, setOn] = useState<Record<number, boolean>>(() => Object.fromEntries(PLACES.map((_, i) => [i, tz[`p${i}_on`] === "1"])));
   const input = "mt-1 w-full min-h-11 rounded-lg border bg-white px-3 text-base font-normal";
   const seg = (x: boolean) => `min-h-11 px-3 rounded-lg text-sm ${x ? "bg-white border-2 border-emerald-700 font-semibold" : "text-slate-600"}`;
   return (
-    <form action={action} className="space-y-3 text-sm">
+    <div className="space-y-3 text-sm">
       <input type="hidden" name="tz_kind" value={kind} />
       <div className="flex flex-wrap gap-1 bg-slate-100 rounded-xl p-1">
         {TZ_KINDS.map((k) => <button type="button" key={k.v} onClick={() => setKind(k.v)} className={seg(kind === k.v)}>{k.t}</button>)}
@@ -55,6 +55,15 @@ export default function TzForm({ action, tz, link, defKind }: { action: (f: Form
           </label>
         );
       })}
+    </div>
+  );
+}
+
+/** Заказ барагында ТЗни өзүнчө сактоо. */
+export default function TzForm({ action, tz, link, defKind }: { action: (f: FormData) => void; tz: Tz; link: string; defKind: string }) {
+  return (
+    <form action={action} className="space-y-3">
+      <TzFields tz={tz} link={link} defKind={defKind} />
       <SubmitButton>ТЗни сактоо</SubmitButton>
     </form>
   );

@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { defaultStages } from "@/lib/sync-shared";
+import { TzFields } from "@/components/TzForm";
+import { defaultTzKind } from "@/lib/tz";
 
 type Opt = { v: string; t: string; route: string };
 type Stock = { id: string; label: string; qty: number };
@@ -19,8 +21,6 @@ export default function OrderFields({ methods, stock, flags, init, stockErr, fla
   const [method, setMethod] = useState(init.method);
   const [n, setN] = useState(init.n);
   const [price, setPrice] = useState(init.price);
-  const [cost, setCost] = useState("");
-  const [hint, setHint] = useState<{ cost: number; date?: string } | null>(null);
   const [unit, setUnit] = useState("piece");
   const [stockId, setStockId] = useState("");
   const [pay, setPay] = useState<Record<number, { on: boolean; rate: string }>>({});
@@ -33,21 +33,12 @@ export default function OrderFields({ methods, stock, flags, init, stockErr, fla
   };
   const meter = method === "DTF" || method === "Сублимация";
   const u = meter ? unit : "piece";
-  const dtf = method === "DTF";
+  const film = method === "DTF" && u === "meter"; // DTF пленка метр менен: кийим, склад, кызматкерлер жок
+  const dtf = method === "DTF" && !film;
 
-  // «Из прошлого заказа»: Тамгадагы акыркы себестоимость ушул ыкма жана бирдик боюнча
-  useEffect(() => {
-    if (!method || method === "flag") return;
-    let live = true;
-    fetch(`/api/tamga-cost-hint?method=${encodeURIComponent(method === "design" ? "DTF" : method)}&unit=${u}`)
-      .then((r) => r.json()).then((r) => { if (live) { setHint(r.cost != null ? r : null); if (r.cost != null) setCost((c) => c || String(r.cost)); } })
-      .catch(() => live && setHint(null));
-    return () => { live = false; };
-  }, [method, u]);
 
   const q = Number(n) || 0;
   const total = Math.round(q * (Number(price) || 0));
-  const costTotal = Math.round(q * (Number(cost) || 0));
   const workTotal = dtf ? workers.reduce((s, w) => s + (pay[w.id]?.on ? q * (Number(pay[w.id]?.rate ?? w.rate) || 0) : 0), 0) : 0;
   const picked = stock.find((s) => s.id === stockId);
   const input = "mt-1 w-full min-h-11 rounded-lg border bg-white px-3 text-base";
@@ -76,21 +67,26 @@ export default function OrderFields({ methods, stock, flags, init, stockErr, fla
         </label>
       )}
 
-      <label className="block">Кол-во ({u === "meter" ? "м" : "шт"})
-        <input name="n" type="number" min="1" max="1000000" step="1" required value={n} onChange={(e) => setN(e.target.value)} className={input} />
+      {method === "DTF" && (
+        <fieldset className="space-y-1">
+          <legend className="font-semibold">DTF кантип</legend>
+          <div className="grid grid-cols-2 gap-1 bg-slate-100 rounded-xl p-1">
+            <button type="button" onClick={() => setUnit("piece")} className={seg(!film)}>Кийимге (даана)</button>
+            <button type="button" onClick={() => setUnit("meter")} className={seg(film)}>Пленка (метр)</button>
+          </div>
+        </fieldset>
+      )}
+      <label className="block">{film ? "Болжолдуу метр (милдеттүү эмес — печатник так жазат)" : `Кол-во (${u === "meter" ? "м" : "шт"})`}
+        <input name="n" type="number" min="1" max="1000000" step="1" required={!film} value={n} onChange={(e) => setN(e.target.value)} className={input} />
       </label>
       <label className="block">Цена (сом/{u === "meter" ? "м" : "шт"})
         <input name="price" type="number" min="0" step="0.01" required value={price} onChange={(e) => setPrice(e.target.value)} className={input} />
       </label>
-      {method !== "flag" && (
-        <label className="block">Себестоимость (сом/{u === "meter" ? "м" : "шт"})
-          <input name="cost" type="number" min="0" step="0.01" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="Бош калса, Тамга өзү коёт" className={input} />
-          {hint && <span className="block mt-1 text-xs text-slate-500">Из прошлого заказа: {hint.cost} сом{hint.date ? ` (${hint.date.split("-").reverse().join(".")})` : ""}</span>}
+      {film ? <input type="hidden" name="what" value="DTF пленка" /> : (
+        <label className="block">Изделие
+          <input name="what" required defaultValue={what} placeholder="Например: футболка белая" className={input} />
         </label>
       )}
-      <label className="block">Изделие
-        <input name="what" required defaultValue={what} placeholder="Например: футболка белая" className={input} />
-      </label>
       {dtf && (
         <label className="block">Даяр футболка складдан (кардардын өз кийими болсо, бош калтырыңыз)
           {stock.length ? (
@@ -107,19 +103,18 @@ export default function OrderFields({ methods, stock, flags, init, stockErr, fla
       <div className="rounded-xl border-2 border-dashed border-slate-300 p-4 space-y-1 text-base">
         <p className="font-semibold">Расчёт заказа <span className="font-normal text-slate-500">(примерно)</span></p>
         <p className="flex justify-between"><span>Сумма заказа</span><span>{fmt(total)}</span></p>
-        {method !== "flag" && <p className="flex justify-between"><span>Себестоимость</span><span>{fmt(costTotal)}</span></p>}
         {workTotal > 0 && <p className="flex justify-between"><span>Работникам</span><span>{fmt(workTotal)}</span></p>}
-        {method !== "flag" && <p className="flex justify-between font-bold"><span>Прибыль</span><span>{fmt(total - costTotal - workTotal)}</span></p>}
+        <p className="text-xs text-slate-500">{film ? "Так сумма печатник жазган метр менен эсептелет." : ""} Себестоимость тапшырууда жазылат.</p>
       </div>
 
-      <fieldset className="space-y-1">
+      {method === "Сублимация" && <fieldset className="space-y-1">
         <legend className="font-semibold">Единица измерения</legend>
-        <input type="hidden" name="unit" value={u} />
         <div className="grid grid-cols-2 gap-1 bg-slate-100 rounded-xl p-1">
           <button type="button" onClick={() => setUnit("piece")} className={seg(u === "piece")}>Штука</button>
           <button type="button" disabled={!meter} onClick={() => setUnit("meter")} className={`${seg(u === "meter")} disabled:opacity-40`}>Метр</button>
         </div>
-      </fieldset>
+      </fieldset>}
+      <input type="hidden" name="unit" value={u} />
       <p className="rounded-xl border px-4 py-3 flex justify-between text-base"><span className="tracking-widest text-slate-500">ИТОГО</span><span>Приход: <b className="text-emerald-700">{fmt(total)}</b></span></p>
 
       {dtf && workers.length > 0 && (
@@ -143,6 +138,13 @@ export default function OrderFields({ methods, stock, flags, init, stockErr, fla
           </div>
           <p className="flex justify-between px-1"><span className="tracking-widest text-slate-500">ВСЕГО РАБОТНИКАМ</span><b>{fmt(workTotal)}</b></p>
           <p className="text-xs text-slate-500">Белгилебесеңиз, печатник жана каландрчы акысын өз барагынан жазат. Белгиленген кызматкердин акысы кайра жазылбайт.</p>
+        </fieldset>
+      )}
+
+      {method && (
+        <fieldset className="space-y-2 rounded-xl border-2 border-amber-300 bg-amber-50/40 p-3">
+          <legend className="font-semibold px-1">📋 Тапшырма (ТЗ) — печатник ушуну көрөт</legend>
+          <TzFields key={`${method}-${u}`} tz={{}} link="" defKind={defaultTzKind(method, u)} />
         </fieldset>
       )}
 

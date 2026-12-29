@@ -45,6 +45,10 @@ export async function saveKnowledge(formData: FormData) {
     await setSetting("daily_report_enabled", formData.get("daily_report_enabled") ? "true" : "false");
   }
   await setSetting("partner_sew_phone", String(formData.get("partner_sew_phone") ?? "").trim().slice(0, 40));
+  for (const k of ["film_cost_m", "paper_cost_m"]) {
+    const v = String(formData.get(k) ?? "").trim();
+    if (v === "" || (Number(v) >= 0 && Number(v) < 1e6)) await setSetting(k, v);
+  }
   const dh = Number(formData.get("due_hour"));
   if (Number.isInteger(dh) && dh >= 0 && dh <= 23) await setSetting("due_hour", String(dh));
   revalidatePath("/settings");
