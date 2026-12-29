@@ -8,7 +8,7 @@ import PressPick from "@/components/PressPick";
 import { DueBar, DueTag } from "@/components/OrderTags";
 import { fmtTime } from "@/components/labels";
 import { filesFor, isPassed, orderFiles } from "@/lib/files";
-import { ensurePrintLink, getEvents, listOrders, staffByToken, type Order } from "@/lib/orders";
+import { ensurePrintLink, getEvents, listOrders, sharesFor, staffByToken, type Order } from "@/lib/orders";
 import TzView from "@/components/TzView";
 import { ROLES, WORK, type Stage } from "@/lib/stages";
 import { isWorkTime } from "@/lib/worktime";
@@ -44,7 +44,7 @@ export default async function Work({ params, searchParams }: {
   // DTF заказдарында печатник жана каландрчы өз акысын жазат (Тамганын айлык бөлүмүнө түшөт)
   const payer = PAY_ROLES.includes(s.role);
   // DTF акысы: печатник «ким жабыштырды» деп тандаган адамга гана көрүнөт (эски заказдарда — печатникке)
-  const myShares = payer ? await sql<{ order_id: number; qty: number }[]>`SELECT order_id, qty FROM press_share WHERE staff_id = ${s.id}`.catch(() => []) : [];
+  const myShares = payer ? await sql<{ order_id: number; qty: number | null }[]>`SELECT order_id, qty FROM press_share WHERE staff_id = ${s.id}`.catch(() => []) : [];
   const dtf = payer ? (all as (SyncOrder & { presser_id?: number | null; film_only?: boolean })[]).filter((o) => o.method === "DTF" && !o.film_only
     && (myShares.some((x) => x.order_id === o.id) || (o.presser_id == null && s.role === "print" && o.route.indexOf(o.stage) > o.route.indexOf("print")))) : [];
   const cals = s.role === "print" ? await sql<{ id: number; name: string }[]>`SELECT id, name FROM staff WHERE role = 'cal' AND active ORDER BY name` : [];
@@ -92,7 +92,7 @@ export default async function Work({ params, searchParams }: {
             <button className="min-h-11 rounded-lg border px-4 font-semibold">Сактоо</button>
           </form>
         )}
-        {past ? <p className="text-slate-600">{o.stage === "approve" ? "Кардардын жообун күтүп жатабыз" : "Печатка өттү"}</p> : o.taken_by && !own ? <p className="text-slate-600">{o.taken_name} иштеп жатат</p> : (
+        {o.pressing && own ? <PressStatus id={o.id} /> : past ? <p className="text-slate-600">{o.stage === "approve" ? "Кардардын жообун күтүп жатабыз" : "Печатка өттү"}</p> : o.taken_by && !own ? <p className="text-slate-600">{o.taken_name} иштеп жатат</p> : (
           <form method="post" action={act} className="space-y-2">
             <input type="hidden" name="id" value={o.id} />
             {own && s.role === "print" && <PrintFields o={o} me={s} cals={cals} />}
@@ -121,19 +121,7 @@ export default async function Work({ params, searchParams }: {
       </section>
     ) : null;
 
-  return (
-    <div className="max-w-xl mx-auto p-4 space-y-6">
-      <AutoRefresh ms={15000} />
-      <header><h1 className="text-2xl font-bold">{s.name}</h1><p className="text-slate-600">{ROLES[s.role]}</p></header>
-      <WorkClient waiting={mine.filter((o) => !o.taken_by).map((o) => o.id)} open={isWorkTime()} />
-      {msg && <p className="rounded-lg bg-amber-100 text-amber-900 px-3 py-2">{msg}</p>}
-      {await group("Иштеп жатам", mine.filter((o) => o.taken_by === s.id), "Азыр колуңузда иш жок")}
-      {await group("Кабыл алуу керек", mine.filter((o) => !o.taken_by), "Жаңы иш жок")}
-      {await group("Бүтүргөнүм", passed)}
-      {payer && mine2.length > 0 && (
-        <section className="space-y-3">
-          <h2 className="text-lg font-bold">Менин акым (DTF)</h2>
-          {mine2.map(({ o, p }) => (
+  const payCard = ({ o, p }: (typeof mine2)[number]) => (
             <article key={o.id} className="bg-white rounded-2xl border p-4 space-y-2">
               <div className="flex justify-between gap-2"><b>№{o.id} · {o.client}</b><span className="text-slate-500">{o.qty}</span></div>
               {p ? (
@@ -142,13 +130,36 @@ export default async function Work({ params, searchParams }: {
                 <form method="post" action={act} className="flex flex-wrap gap-2 items-end">
                   <input type="hidden" name="id" value={o.id} />
                   <input type="hidden" name="a" value="pay" />
-                  <label className="text-sm">Канча даана<input name="qty" type="number" min="1" step="1" required defaultValue={myShares.find((x) => x.order_id === o.id)?.qty ?? o.n ?? undefined} className="block w-28 min-h-11 rounded-lg border px-3 text-base" /></label>
+                  <label className="text-sm">Канча даана<input name="qty" type="number" min="1" step="1" required defaultValue={myShares.some((x) => x.order_id === o.id) ? myShares.find((x) => x.order_id === o.id)?.qty ?? undefined : o.n ?? undefined} className="block w-28 min-h-11 rounded-lg border px-3 text-base" /></label>
                   <label className="text-sm">1 даанага, сом<input name="rate" type="number" min="0" step="0.01" defaultValue={myRate ?? undefined} placeholder="Тамгадагы" className="block w-28 min-h-11 rounded-lg border px-3 text-base" /></label>
                   <button className="min-h-11 rounded-lg bg-emerald-700 text-white px-4 font-semibold">Жазуу</button>
                 </form>
               )}
             </article>
-          ))}
+  );
+  // Жабыштырып, санын жаза элек заказдар — эң жогоруда
+  const pending = mine2.filter(({ o, p }) => !p && myShares.some((x) => x.order_id === o.id && x.qty == null));
+  const rest = mine2.filter((x) => !pending.includes(x));
+  return (
+    <div className="max-w-xl mx-auto p-4 space-y-6">
+      <AutoRefresh ms={15000} />
+      <header><h1 className="text-2xl font-bold">{s.name}</h1><p className="text-slate-600">{ROLES[s.role]}</p></header>
+      <WorkClient waiting={mine.filter((o) => !o.taken_by).map((o) => o.id)} open={isWorkTime()} />
+      {msg && <p className="rounded-lg bg-amber-100 text-amber-900 px-3 py-2">{msg}</p>}
+      {pending.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="text-lg font-bold">🧷 Канча даана жабыштырдыңыз?</h2>
+          <p className="text-sm text-slate-600">Өзүңүз жабыштырган санды жазыңыз. Баары жазганда заказ менеджерге өтөт.</p>
+          {pending.map(payCard)}
+        </section>
+      )}
+      {await group("Иштеп жатам", mine.filter((o) => o.taken_by === s.id), "Азыр колуңузда иш жок")}
+      {await group("Кабыл алуу керек", mine.filter((o) => !o.taken_by), "Жаңы иш жок")}
+      {await group("Бүтүргөнүм", passed)}
+      {payer && rest.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="text-lg font-bold">Менин акым (DTF)</h2>
+          {rest.map(payCard)}
         </section>
       )}
       {await group("Башкалар алган", mine.filter((o) => o.taken_by && o.taken_by !== s.id))}
@@ -168,7 +179,7 @@ function PrintFields({ o, me, cals }: { o: Order; me: { id: number; name: string
         <label className="text-sm">Брак, м<input name="use_waste" type="number" min="0" step="0.01" inputMode="decimal" className={num} /></label>
       </div>
       <input name="use_reason" maxLength={300} placeholder="Брак болсо, себеби" className="w-full min-h-11 rounded-lg border px-3 text-base" />
-      {dtf && <PressPick people={[{ id: me.id, name: `Өзүм (${me.name})` }, ...cals]} n={(o as SyncOrder).n ?? 0} filmOnly={(o as SyncOrder).unit === "meter"} />}
+      {dtf && <PressPick people={[{ id: me.id, name: `Өзүм (${me.name})` }, ...cals]} filmOnly={(o as SyncOrder).unit === "meter"} />}
     </div>
   );
 }
@@ -187,5 +198,17 @@ function CalFields() {
       </div>
       <p className="text-xs text-slate-500">Жетпесе же брак болсо, заказ печатникке кайтат. Ал кайра басып бүткөндө сизге кайра келет.</p>
     </fieldset>
+  );
+}
+
+/** Печатник: DTF жабыштырылып жатат — ким санын жазды, ким жаза элек. */
+async function PressStatus({ id }: { id: number }) {
+  const list = await sharesFor(id);
+  return (
+    <div className="rounded-lg bg-sky-50 border border-sky-200 px-3 py-2">
+      <p className="font-semibold">🧷 Жабыштырылып жатат</p>
+      {list.map((x) => <p key={x.staff_id}>{x.qty != null ? "✅" : "⏳"} {x.name}{x.qty != null ? ` — ${x.qty} даана` : " — санын жаза элек"}</p>)}
+      <p className="text-xs text-slate-500">Баары жазганда заказ өзү менеджерге өтөт.</p>
+    </div>
   );
 }

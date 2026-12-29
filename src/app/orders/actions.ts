@@ -8,7 +8,7 @@ import { closeDraft } from "@/lib/drafts";
 import { METHODS, PAY_METHODS, ensureSync, pullPaid, recordPay, syncOrder } from "@/lib/sync";
 import { attachFile } from "@/lib/files";
 import { tzFilled, tzFromForm } from "@/lib/tz";
-import { getOrder, logEvent, setPrintLink, setTz, toManagers, moveOrder, notifyStage, normPhone, sendDesign } from "@/lib/orders";
+import { getOrder, logEvent, setPrintLink, setShareQty, setTz, toManagers, moveOrder, notifyStage, normPhone, sendDesign } from "@/lib/orders";
 import { dm, STAGES, WORK, buildRoute, dayPlus, nextStage, prevStage, som, stageLabel, type Stage } from "@/lib/stages";
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
@@ -253,5 +253,6 @@ export async function managerPay(id: number, f: FormData) {
   const rate = str(f, "rate");
   if (!Number.isSafeInteger(staff) || staff <= 0) return show(id, "Кызматкерди тандаңыз");
   const err = await recordPay(id, staff, Number(str(f, "qty")), rate ? Number(rate) : null, true);
+  if (!err) await setShareQty(id, staff, Number(str(f, "qty")));
   show(id, err ?? "");
 }

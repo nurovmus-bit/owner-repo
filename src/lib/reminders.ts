@@ -53,7 +53,7 @@ async function nudge(o: Order, level: number, min: number) {
 async function remindHolders(active: Order[], until: string) {
   let n = 0;
   for (const o of active) {
-    if (!o.taken_by || o.due > until) continue;
+    if (!o.taken_by || o.due > until || (o.pressing && o.stage === "print")) continue;
     const [s] = await sql<Staff[]>`SELECT * FROM staff WHERE id = ${o.taken_by} AND active`;
     if (!s) continue;
     await sendAlert(o, s, `⏰ Мөөнөтү: ${dueText(o.due)}`);

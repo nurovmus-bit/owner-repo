@@ -241,7 +241,13 @@ export default async function OrderPage({ params, searchParams }: {
           <section className={box}>
             <h2 className="font-bold text-lg">Кызматкерлердин акысы</h2>
             {(o as { film_only?: boolean }).film_only && <p className="text-sm rounded-lg bg-slate-100 px-3 py-2">Жабыштырылбайт: кардар пленка бойдон алат</p>}
-            {shares.length > 0 && <p className="text-sm rounded-lg bg-slate-100 px-3 py-2"><b>Жабыштыргандар (печатник белгиледи):</b> {shares.map((x) => `${x.name} — ${x.qty}`).join(" · ")} · бардыгы {shares.reduce((a, x) => a + x.qty, 0)}{o.n ? ` / ${o.n}` : ""}</p>}
+            {shares.length > 0 && (
+              <div className="text-sm rounded-lg bg-slate-100 px-3 py-2">
+                <b>{o.pressing ? "🧷 Жабыштырылып жатат" : "Жабыштыргандар"}:</b>{" "}
+                {shares.map((x) => `${x.qty != null ? "✅" : "⏳"} ${x.name} — ${x.qty ?? "жаза элек"}`).join(" · ")} · бардыгы {shares.reduce((a, x) => a + (x.qty ?? 0), 0)}{o.n ? ` / ${o.n}` : ""}
+                {o.pressing && <p className="text-xs text-slate-600 mt-1">Жазбай калган адамдын санын төмөндөгү формадан өзүңүз жазсаңыз болот — баары жазылганда заказ «Тапшырууга даяр» болот.</p>}
+              </div>
+            )}
             {pays.length ? (
               <ul className="text-sm divide-y">
                 {pays.map((p) => (
