@@ -8,7 +8,7 @@ import { DueBar, DueTag } from "@/components/OrderTags";
 import { fmtTime } from "@/components/labels";
 import { filesFor, isPassed, orderFiles } from "@/lib/files";
 import { ensurePrintLink, getEvents, listOrders, staffByToken, type Order } from "@/lib/orders";
-import PrintLink from "@/components/PrintLink";
+import TzView from "@/components/TzView";
 import { ROLES, WORK, type Stage } from "@/lib/stages";
 import { isWorkTime } from "@/lib/worktime";
 import { PAY_ROLES, attempt, ensureSync, payFor, syncReady, tamgaWorkers, type SyncOrder, type TWorker } from "@/lib/sync";
@@ -48,6 +48,7 @@ export default async function Work({ params, searchParams }: {
   const myRate = workers.find((w) => w.id === tw)?.rate;
   const mine2 = await Promise.all(dtf.map(async (o) => ({ o, p: (await payFor(o.id)).find((x) => x.staff_id === s.id) })));
 
+  const useRole = s.role === "print" || s.role === "cal";
   const card = async (o: Order) => {
     const notes = (await getEvents(o.id)).filter((e) => e.kind === "note");
     const own = o.taken_by === s.id && o.stage === s.role;
@@ -65,6 +66,7 @@ export default async function Work({ params, searchParams }: {
         <DueBar o={o} />
         <h3 className="text-xl font-bold">{o.client}</h3>
         <p>{o.what}, {o.qty}</p>
+        <TzView tz={o.tz} link={o.print_link} />
         {notes.length > 0 && (
           <ul className="text-sm bg-slate-100 rounded-lg px-3 py-2 space-y-1">
             {notes.map((e) => <li key={e.id} className="break-words"><time className="text-slate-500">{fmtTime(e.created_at)}</time> {e.body}</li>)}
@@ -78,7 +80,6 @@ export default async function Work({ params, searchParams }: {
             {own && <FileUpload url={`/w/${token}/files`} order={o.id} kind="design" label="Макет жүктөө" accept="image/*,application/pdf" />}
           </div>
         )}
-        <PrintLink link={o.print_link} />
         {design && (own || past) && (
           <form method="post" action={act} className="flex gap-2">
             <input type="hidden" name="id" value={o.id} />
@@ -88,12 +89,23 @@ export default async function Work({ params, searchParams }: {
           </form>
         )}
         {past ? <p className="text-slate-600">{o.stage === "approve" ? "Кардардын жообун күтүп жатабыз" : "Печатка өттү"}</p> : o.taken_by && !own ? <p className="text-slate-600">{o.taken_name} иштеп жатат</p> : (
-          <form method="post" action={act}>
+          <form method="post" action={act} className="space-y-2">
             <input type="hidden" name="id" value={o.id} />
+            {own && useRole && <UseFields o={o} />}
             <button name="a" value={own ? "done" : "take"} className="w-full min-h-14 rounded-xl bg-emerald-700 text-white text-lg font-semibold">
               {own ? WORK[o.stage] : "Кабыл алдым"}
             </button>
           </form>
+        )}
+        {past && useRole && o.route.includes(s.role as Stage) && (
+          <details className="rounded-lg border">
+            <summary className="min-h-11 px-3 flex items-center font-semibold cursor-pointer">📏 Кеткен материалды жазуу</summary>
+            <form method="post" action={act} className="p-3 space-y-2">
+              <input type="hidden" name="id" value={o.id} />
+              <UseFields o={o} open />
+              <button name="a" value="use" className="min-h-11 rounded-lg border px-4 font-semibold">Жазуу</button>
+            </form>
+          </details>
         )}
         {own && (
           <form method="post" action={act} className="flex gap-2">
@@ -146,5 +158,29 @@ export default async function Work({ params, searchParams }: {
       )}
       {await group("Башкалар алган", mine.filter((o) => o.taken_by && o.taken_by !== s.id))}
     </div>
+  );
+}
+
+/** Кеткен материал: маалымат үчүн гана, бош калтырса болот. */
+function UseFields({ o, open }: { o: Order; open?: boolean }) {
+  const m = (o as SyncOrder).method;
+  const f = (name: string, t: string) => (
+    <label className="text-sm">{t}<input name={name} type="number" min="0" step="0.01" inputMode="decimal" placeholder="м" className="block w-24 min-h-11 rounded-lg border px-2 text-base" /></label>
+  );
+  const body = (
+    <div className="space-y-2 p-3 pt-0">
+      <div className="flex flex-wrap gap-2">
+        {m === "DTF" ? f("use_film", "DTF пленка, м") : <>{f("use_paper", "Кагаз, м")}{f("use_fabric", "Кездеме, м")}</>}
+        {m !== "DTF" && m !== "Сублимация" && m !== "flag" && f("use_film", "Пленка, м")}
+        {f("use_waste", "Брак, м")}
+      </div>
+      <input name="use_reason" maxLength={300} placeholder="Брак болсо, себеби" className="w-full min-h-11 rounded-lg border px-3 text-base" />
+    </div>
+  );
+  return open ? body : (
+    <details className="rounded-lg border">
+      <summary className="min-h-11 px-3 flex items-center text-sm font-semibold cursor-pointer">📏 Кеткен материал (милдеттүү эмес)</summary>
+      {body}
+    </details>
   );
 }

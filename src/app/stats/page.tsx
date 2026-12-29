@@ -1,5 +1,7 @@
 import { sql } from "@/lib/db";
 import { STATUS } from "@/components/labels";
+import { ensurePrintLink } from "@/lib/orders";
+import { ensureSync, methodLabel } from "@/lib/sync";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +18,14 @@ export default async function Stats() {
   const reasons = await sql<{ reason: string; n: number }[]>`
     SELECT lost_reason AS reason, count(*)::int AS n FROM contacts
     WHERE status = 'lost' AND lost_reason IS NOT NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 10`;
+  await Promise.all([ensurePrintLink(), ensureSync()]).catch(() => undefined);
+  const use = await sql<{ month: string; method: string | null; film: number; paper: number; fabric: number; waste: number }[]>`
+    SELECT to_char(date_trunc('month', u.created_at AT TIME ZONE 'Asia/Bishkek'), 'YYYY-MM') AS month, o.method,
+      COALESCE(sum(u.film), 0)::float8 AS film, COALESCE(sum(u.paper), 0)::float8 AS paper,
+      COALESCE(sum(u.fabric), 0)::float8 AS fabric, COALESCE(sum(u.waste), 0)::float8 AS waste
+    FROM material_use u JOIN orders o ON o.id = u.order_id
+    WHERE u.created_at > now() - interval '6 months' GROUP BY 1, 2 ORDER BY 1 DESC, 2`.catch(() => []);
+  const mt = (n: number) => (n ? `${Math.round(n * 100) / 100} м` : "—");
   const conv = total ? Math.round((count("won") / total) * 100) : 0;
   const aiShare = msg.ai + msg.manager ? Math.round((msg.ai / (msg.ai + msg.manager)) * 100) : 0;
 
@@ -50,6 +60,19 @@ export default async function Stats() {
             </div>
           );
         })}
+      </div>
+      <div className="bg-white rounded-2xl p-6 shadow-sm">
+        <h2 className="font-semibold mb-1">Кеткен материал</h2>
+        <p className="text-xs text-slate-500 mb-4">Печатник жана каландрчы жазган сарп, маалымат үчүн гана (Тамгага кетпейт).</p>
+        {use.length === 0 ? <div className="text-sm text-slate-400">Азырынча маалымат жок</div> : (
+          <table className="w-full text-sm">
+            <thead><tr className="text-left text-slate-500"><th className="py-1">Ай</th><th>Иштин түрү</th><th>DTF пленка</th><th>Кагаз</th><th>Кездеме</th><th>Брак</th></tr></thead>
+            <tbody>{use.map((r) => (
+              <tr key={`${r.month}-${r.method}`} className="border-t"><td className="py-1">{r.month.slice(5)}.{r.month.slice(0, 4)}</td><td>{methodLabel(r.method) || "—"}</td>
+                <td>{mt(r.film)}</td><td>{mt(r.paper)}</td><td>{mt(r.fabric)}</td><td>{mt(r.waste)}</td></tr>
+            ))}</tbody>
+          </table>
+        )}
       </div>
       <div className="bg-white rounded-2xl p-6 shadow-sm">
         <h2 className="font-semibold mb-4">Эмне үчүн сатылбай калды</h2>

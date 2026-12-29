@@ -4,6 +4,7 @@ import { sql, saveMessage, upsertContact, type Contact } from "./db";
 import { adminUrl, escapeHtml, notifyManagers } from "./telegram";
 import { attachFile, designsOf, filesFor, orderFiles, staffMayAdd, tempUrl, type FileKind, type OrderFile } from "./files";
 import { sendButtons, sendMedia, sendTemplateFull, sendText } from "./whatsapp";
+import { tzText, type Tz } from "./tz";
 import { WORK, dueText, nextStage, prevStage, som, stageLabel, type Stage } from "./stages";
 
 export type Staff = { id: number; name: string; role: string; wa_id: string; token: string; active: boolean };
@@ -13,8 +14,9 @@ export type Order = {
   due: string; total: number; paid: number; debt_due: string | null;
   stage_at: Date; nudges: number;
   ver: number; sent_ver: number; sent_at: Date | null; ok_ver: number; fix_at: Date | null;
-  print_link?: string | null;
+  print_link?: string | null; tz?: Tz | null;
 };
+export type Usage = { id: number; who: string; film: number | null; paper: number | null; fabric: number | null; waste: number | null; reason: string | null; created_at: Date };
 export type OrderEvent = { id: number; kind: string; body: string; created_at: Date };
 
 export const TPL_JOB = "staff_new_job";
@@ -152,14 +154,56 @@ export async function toManagers(o: Order | null, text: string, short?: string) 
 }
 
 export const jobText = (o: Order) =>
-  `№${o.id} · ${o.client}\n${o.what}, ${o.qty}\nМөөнөтү: ${dueText(o.due)}${o.print_link ? `\n🖨 Печать файлы: ${o.print_link}` : ""}`;
+  `№${o.id} · ${o.client}\n${o.what}, ${o.qty}\nМөөнөтү: ${dueText(o.due)}${(t => (t ? `\n${t}` : ""))(tzText(o.tz, o.print_link))}`;
 
 let linkCol: Promise<unknown> | null = null;
 /** Печать файлы кайда сакталганы (шилтеме же папканын жолу). Мамыча жок болсо кошулат. */
 export function ensurePrintLink() {
-  linkCol ??= sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS print_link TEXT`.catch((e) => { linkCol = null; throw e; });
+  linkCol ??= (async () => {
+    await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS print_link TEXT, ADD COLUMN IF NOT EXISTS tz JSONB`;
+    await sql`CREATE TABLE IF NOT EXISTS material_use (
+      id BIGSERIAL PRIMARY KEY,
+      order_id BIGINT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+      staff_id BIGINT REFERENCES staff(id) ON DELETE SET NULL,
+      who TEXT NOT NULL,
+      film NUMERIC(10,2), paper NUMERIC(10,2), fabric NUMERIC(10,2), waste NUMERIC(10,2), reason TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now())`;
+    await sql`CREATE INDEX IF NOT EXISTS material_use_order_idx ON material_use(order_id)`;
+  })().catch((e) => { linkCol = null; throw e; });
   return linkCol;
 }
+
+/** Менеджер ТЗни сактайт; шилтеме print_link мамычасында калат (дизайнер да ошону коёт). */
+export async function setTz(id: number, tz: Tz, link: string, by: string): Promise<string | null> {
+  await ensurePrintLink();
+  const v = link.trim().slice(0, 1000);
+  const [o] = await sql<{ id: number }[]>`UPDATE orders SET tz = ${JSON.stringify(tz)}::jsonb, print_link = ${v || null} WHERE id = ${id} RETURNING id`;
+  if (!o) return `№${id} заказ табылган жок`;
+  await logEvent(id, `${by}: ТЗ сакталды`);
+  return null;
+}
+
+const meters = (v: FormDataEntryValue | null) => {
+  const n = Number(String(v ?? "").replace(",", ".").trim());
+  return Number.isFinite(n) && n > 0 && n < 100000 ? Math.round(n * 100) / 100 : null;
+};
+/** Кеткен материал (маалымат үчүн гана; Тамгага/блокнотко кетпейт). Бош болсо эч нерсе жазылбайт. */
+export async function addUsage(id: number, who: string, staffId: number | null, f: FormData): Promise<string | null> {
+  await ensurePrintLink();
+  const [film, paper, fabric, waste] = ["use_film", "use_paper", "use_fabric", "use_waste"].map((k) => meters(f.get(k)));
+  const reason = String(f.get("use_reason") ?? "").trim().slice(0, 300) || null;
+  if (film == null && paper == null && fabric == null && waste == null) return null;
+  await sql`INSERT INTO material_use (order_id, staff_id, who, film, paper, fabric, waste, reason)
+    VALUES (${id}, ${staffId}, ${who}, ${film}, ${paper}, ${fabric}, ${waste}, ${reason})`;
+  const parts = [film != null && `пленка ${film} м`, paper != null && `кагаз ${paper} м`, fabric != null && `кездеме ${fabric} м`, waste != null && `брак ${waste} м${reason ? ` (${reason})` : ""}`].filter(Boolean);
+  await logEvent(id, `${who}: кеткен материал — ${parts.join(", ")}`);
+  return null;
+}
+export const usageFor = async (id: number) => {
+  await ensurePrintLink();
+  return sql<Usage[]>`SELECT id, who, film::float8 AS film, paper::float8 AS paper, fabric::float8 AS fabric, waste::float8 AS waste, reason, created_at
+    FROM material_use WHERE order_id = ${id} ORDER BY id`;
+};
 export async function setPrintLink(id: number, link: string, by: string): Promise<string | null> {
   await ensurePrintLink();
   const v = link.trim().slice(0, 1000);

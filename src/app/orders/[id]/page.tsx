@@ -7,12 +7,14 @@ import { DueBar, DueTag, PayTag } from "@/components/OrderTags";
 import SubmitButton from "@/components/SubmitButton";
 import { fmtTime } from "@/components/labels";
 import { contactFiles, designsOf, orderFiles, type FileRow } from "@/lib/files";
-import { ensurePrintLink, getEvents } from "@/lib/orders";
+import { ensurePrintLink, getEvents, usageFor } from "@/lib/orders";
+import TzForm from "@/components/TzForm";
+import TzView from "@/components/TzView";
+import { defaultTzKind, tzFilled } from "@/lib/tz";
 import { sql } from "@/lib/db";
 import { PAY_METHODS, getSyncOrder, methodLabel, payFor, syncReady } from "@/lib/sync";
-import PrintLink from "@/components/PrintLink";
 import { WORK, dayPlus, dm, nextStage, som, stageLabel } from "@/lib/stages";
-import { addPayment, attachFromChat, detachFile, giveOrder, managerNote, managerPay, refreshPaid, resync, savePrintLink, sendToClient, setRoute, jumpTo, skipStage, step } from "../actions";
+import { addPayment, attachFromChat, detachFile, giveOrder, managerNote, managerPay, refreshPaid, resync, saveTz, sendToClient, setRoute, jumpTo, skipStage, step } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +45,10 @@ export default async function OrderPage({ params, searchParams }: {
   const where = isFlag ? "блокнот бот" : "Тамга";
   const linked = Boolean(o.method) && (isFlag ? conn.notebook : conn.tamga);
   const pays = o.method === "DTF" ? await payFor(o.id) : [];
+  const usage = await usageFor(o.id);
+  const sumUse = (k: "film" | "paper" | "fabric" | "waste") => Math.round(usage.reduce((s, u) => s + (u[k] ?? 0), 0) * 100) / 100;
+  const useLine = ([["film", "пленка"], ["paper", "кагаз"], ["fabric", "кездеме"], ["waste", "брак"]] as const)
+    .filter(([k]) => sumUse(k) > 0).map(([k, t]) => `${t} ${sumUse(k)} м`).join(" · ");
   const payStaff = o.method === "DTF" ? await sql<{ id: number; name: string }[]>`SELECT id, name FROM staff WHERE active AND role IN ('print', 'cal') ORDER BY name` : [];
 
   return (
@@ -138,6 +144,23 @@ export default async function OrderPage({ params, searchParams }: {
           )}
         </section>
 
+        <section id="tz" className={`${box} ${open && !tzFilled(o.tz) ? "ring-2 ring-amber-400" : ""}`}>
+          <div className="flex justify-between items-center gap-2">
+            <h2 className="font-bold text-lg">📋 Тапшырма (ТЗ)</h2>
+            <span className={`text-xs rounded-full px-3 py-1 ${tzFilled(o.tz) ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-900"}`}>{tzFilled(o.tz) ? "толтурулду" : "толтурулган жок"}</span>
+          </div>
+          <p className="text-xs text-slate-500">Печатник, дизайнер, каландрчы жана тигүүчү ушуну өз барагында эң жогоруда көрөт, WhatsApp кабарына да кыскача кошулат.</p>
+          {open
+            ? <TzForm action={saveTz.bind(null, o.id)} tz={o.tz ?? {}} link={o.print_link ?? ""} defKind={defaultTzKind(o.method)} />
+            : <TzView tz={o.tz} link={o.print_link} />}
+          {usage.length > 0 && (
+            <div className="rounded-lg bg-slate-100 px-3 py-2 text-sm">
+              <b>Кеткен материал:</b> {useLine}
+              <ul className="mt-1 text-xs text-slate-600">{usage.map((u) => <li key={u.id}>{fmtTime(u.created_at)} · {u.who}{u.reason ? ` · брак: ${u.reason}` : ""}</li>)}</ul>
+            </div>
+          )}
+        </section>
+
         <section className={box}>
           <h2 className="font-bold text-lg">Сүрөттөр жана макет</h2>
           {vers.map((v) => (
@@ -160,15 +183,6 @@ export default async function OrderPage({ params, searchParams }: {
               <FileUpload url={`/orders/${o.id}/files`} order={o.id} kind="ref" label="Кардардын сүрөтүн кошуу" plain />
               <FileUpload url={`/orders/${o.id}/files`} order={o.id} kind="design" label="Макет кошуу" accept="image/*,application/pdf" plain />
             </div>
-          )}
-          <PrintLink link={o.print_link} />
-          {open && (
-            <form action={savePrintLink.bind(null, o.id)} className="flex flex-wrap gap-2 items-end">
-              <label className="flex-1 min-w-60 text-sm">Печать файлы кайда сакталган (шилтеме же папканын жолу)
-                <input name="link" defaultValue={o.print_link ?? ""} maxLength={1000} placeholder="Мисалы, https://drive.google.com/… же D:\Печать\№4" className="mt-1 w-full min-h-11 rounded-lg border bg-white px-3 text-base" />
-              </label>
-              <SubmitButton plain>Сактоо</SubmitButton>
-            </form>
           )}
           {open && chat.length > 0 && (
             <details>

@@ -7,7 +7,8 @@ import { sql } from "@/lib/db";
 import { closeDraft } from "@/lib/drafts";
 import { METHODS, PAY_METHODS, ensureSync, pullPaid, recordPay, syncOrder } from "@/lib/sync";
 import { attachFile } from "@/lib/files";
-import { getOrder, logEvent, setPrintLink, toManagers, moveOrder, notifyStage, normPhone, sendDesign } from "@/lib/orders";
+import { tzFilled, tzFromForm } from "@/lib/tz";
+import { getOrder, logEvent, setPrintLink, setTz, toManagers, moveOrder, notifyStage, normPhone, sendDesign } from "@/lib/orders";
 import { dm, STAGES, WORK, buildRoute, dayPlus, nextStage, prevStage, som, stageLabel, type Stage } from "@/lib/stages";
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
@@ -95,7 +96,7 @@ export async function step(id: number, from: Stage, kind: "next" | "fix" | "back
     after(() => notifyStage(id, kind === "fix" ? `✏️ Макетти оңдоо керек${fix ? `: ${fix.slice(0, 300)}` : ""}` : undefined));
   }
   revalidatePath("/orders");
-  show(id);
+  show(id, kind === "next" && (to === "print" || to === "design") && !tzFilled(o.tz) ? "⚠️ ТЗ толтурулган жок: печатник эмне кылуу керектигин билбей калышы мүмкүн. Төмөндөгү «📋 Тапшырма (ТЗ)» бөлүмүн толтуруңуз." : "");
 }
 
 /** Заказ барагынан этаптарды өзгөртүү. Азыркы этап өчүрүлсө, заказ кийинки белгиленген этапка өтөт. */
@@ -225,6 +226,13 @@ export async function dismissDraft(id: number) {
 export async function savePrintLink(id: number, f: FormData) {
   const err = await setPrintLink(id, str(f, "link"), "Менеджер");
   show(id, err ?? "");
+}
+
+/** ТЗни сактоо (заказ жабылганга чейин каалаган убакта). */
+export async function saveTz(id: number, f: FormData) {
+  const err = await setTz(id, tzFromForm(f), str(f, "tz_link"), "Менеджер");
+  revalidatePath(`/orders/${id}`);
+  show(id, err ?? "✅ ТЗ сакталды");
 }
 
 /** Тамгага же блокнотко кайра жөнөтүү (ката болсо). */

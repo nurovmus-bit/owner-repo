@@ -10,10 +10,7 @@ export const METHODS = [
   { v: "DTF", t: "DTF печать", route: "dtf" },
   { v: "Сублимация", t: "Сублимация, кездеме", route: "sub" },
   { v: "flag", t: "Желек", route: "flag" },
-  { v: "Шелкография", t: "Шелкография", route: "dtf" },
-  { v: "Вышивка", t: "Вышивка", route: "dtf" },
   { v: "sewing", t: "Тигүү", route: "sew" },
-  { v: "printing_house", t: "Типография", route: "dtf" },
   { v: "design", t: "Дизайн гана (басуусуз)", route: "design" },
 ] as const;
 
