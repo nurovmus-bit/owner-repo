@@ -2,12 +2,14 @@ import { getSetting } from "@/lib/db";
 import { getKnowledge, AI_MODEL } from "@/lib/ai";
 import { saveIntegrations, saveKnowledge } from "@/app/actions";
 import { getPayQr, getPayText } from "@/lib/payqr";
+import { keyPrints } from "@/lib/sync";
 
 export const dynamic = "force-dynamic";
 
 export default async function Settings({ searchParams }: { searchParams: Promise<{ qr?: string; int?: string }> }) {
   const { qr: qrMsg, int: intMsg } = await searchParams;
   const [payQr, payText] = [await getPayQr(), await getPayText()];
+  const prints = await keyPrints();
   const knowledge = await getKnowledge();
   const enabled = (await getSetting("bot_enabled", "true")) === "true";
   const [tamgaSet, nbSet, nbUrl] = [!!(await getSetting("tamga_token")), !!(await getSetting("notebook_token")), await getSetting("notebook_url")];
@@ -90,6 +92,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       <form action={saveIntegrations} autoComplete="off" className="space-y-4 max-w-xl">
         <label className="block space-y-1">
           <span className="text-sm font-medium">Тамганын ачкычы (Тамга → Интеграция → компаниянын ачкычы) {tamgaSet ? "✅ коюлган" : "❌ коюлган эмес"}</span>
+          {prints.tamga && <span className="block text-xs text-slate-400 font-mono">ачкычтын изи: {prints.tamga}</span>}
           <input name="tamga_token" type="text" autoComplete="off" spellCheck={false} autoCapitalize="off" data-1p-ignore data-lpignore="true" style={{ WebkitTextSecurity: "disc" } as React.CSSProperties} placeholder={tamgaSet ? "Алмаштыруу үчүн жаңысын жазыңыз" : "Ачкычты ушул жерге коюңуз"}
             className="w-full rounded-xl border border-slate-300 px-4 py-2 bg-white font-mono" />
           {tamgaSet && <span className="flex items-center gap-2 text-sm"><input type="checkbox" name="tamga_token_clear" /> Өчүрүү</span>}
@@ -101,6 +104,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         </label>
         <label className="block space-y-1">
           <span className="text-sm font-medium">Блокнот боттун ачкычы (Telegram-бот → WhatsApp CRM ключи) {nbSet ? "✅ коюлган" : "❌ коюлган эмес"}</span>
+          {prints.notebook && <span className="block text-xs text-slate-400 font-mono">ачкычтын изи: {prints.notebook}</span>}
           <input name="notebook_token" type="text" autoComplete="off" spellCheck={false} autoCapitalize="off" data-1p-ignore data-lpignore="true" style={{ WebkitTextSecurity: "disc" } as React.CSSProperties} placeholder={nbSet ? "Алмаштыруу үчүн жаңысын жазыңыз" : "Ачкычты ушул жерге коюңуз"}
             className="w-full rounded-xl border border-slate-300 px-4 py-2 bg-white" />
           {nbSet && <span className="flex items-center gap-2 text-sm"><input type="checkbox" name="notebook_token_clear" /> Өчүрүү</span>}

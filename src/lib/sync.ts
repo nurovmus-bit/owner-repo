@@ -92,7 +92,8 @@ async function call(base: string, token: string, path: string, body?: unknown): 
     cache: "no-store",
   });
   const j = (await r.json().catch(() => ({}))) as Res;
-  if (!r.ok || j.ok === false) throw new Error(String(j.error ?? `HTTP ${r.status}`).slice(0, 300));
+  const moved = r.redirected ? ` (дарек ${new URL(r.url).host} дарегине жылдырылды — ачкыч жолдо түшүп калышы мүмкүн)` : "";
+  if (!r.ok || j.ok === false) throw new Error(String(j.error ?? `HTTP ${r.status}`).slice(0, 300) + moved);
   return j;
 }
 async function tamga(path: string, body?: unknown) {
@@ -104,6 +105,14 @@ async function notebook(path: string, body?: unknown) {
   const { nb, nbUrl } = await cfg();
   if (!nb || !nbUrl) throw new Error("Блокноттун ачкычы же дареги коюлган эмес (Жөндөөлөр)");
   return call(nbUrl, nb, path, body);
+}
+
+/** Ачкычтын изи (sha256 башы): ачкычтын өзүн көрсөтпөй салыштыруу үчүн. */
+export async function keyPrints() {
+  const { createHash } = await import("node:crypto");
+  const c = await cfg();
+  const p = (v: string) => (v ? `${createHash("sha256").update(v).digest("hex").slice(0, 8)} · ${v.length} белги` : "");
+  return { tamga: p(c.tamga), notebook: p(c.nb) };
 }
 
 /** Ачкычтарды текшерет: Тамгага жана блокнотко чыныгы суроо жиберет. */
