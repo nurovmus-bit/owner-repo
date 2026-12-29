@@ -2,7 +2,9 @@ import { openDraftFor, saveDraft } from "./drafts";
 import { generateText, tool, isStepCount, transcribe } from "ai";
 import { z } from "zod";
 import { sql, getHistory, getSetting, saveMessage, isKnownCustomer, getPhonebookName, getOldChat, type Contact } from "./db";
-import { sendText, downloadMedia, TEST_WA } from "./whatsapp";
+import { sendText, sendMedia, downloadMedia, TEST_WA } from "./whatsapp";
+import { getPayQr, getPayText } from "./payqr";
+import { tempUrl } from "./files";
 import { DEFAULT_KNOWLEDGE, resolveKnowledge } from "./default-knowledge";
 import { notifyManagers, escapeHtml, adminUrl } from "./telegram";
 
@@ -40,6 +42,11 @@ function buildInstructions(knowledge: string, contact: Contact) {
 - БИЗНЕСКЕ ТИЕШЕСИ ЖОК СУРОО (машина, аба ырайы, үй, саламаттык, жеке иштер, ээсине жеке кеңеш суроо ж.б. — Пануртекстин товарына,
   кызматына, заказына тиешеси жок): ага ЖООП БЕРБЕ, өз оюңду айтпа — personal_contact чакыр (система өзү чечет, кардарга сен эч нерсе жазба).
 - "Вопрос личный", "я не буду дальше писать", "мен мындан ары жазбайм", "бул менин ишим эмес" сыяктуу сөздөрдү ЭЧ КАЧАН жазба.
+- Кардар QR-код, реквизит, карта номери сураса же "задаток салайын" десе — send_payment_qr чакыр. Кайсы QR керек деп же
+  СУММАСЫН СУРАБА: сумманы менеджер айтат.
+- Колуңдан келбеген нерсени УБАДА КЫЛБА ("жөнөтөйүнбү", "эсептеп берем", "текшерип айтам" ж.б.) — сенде бар куралдар гана.
+- Кардар менеджер менен мурун сүйлөшкөнүн айтса ("кечээ сүйлөштүк эле", "макулдашканбыз", "менеджер айткан") жана ал сүйлөшүү
+  тарыхта жок болсо — ойлоп чыгарба, handoff_to_manager чакыр.
 - Кардар "төлөдүм", "акча которудум", "оплатил", "перевел" десе же төлөм чегинин сүрөтүн жиберсе — payment_claim чакыр.
   Төлөм кабыл алынды деп өзүң ЫРАСТАБА: "Рахмат! Менеджер текшерип, ырастайт" деп жаз.
 - Билдирүү ээсине жеке кайрылуу болсо (эркелетүү "жаным", үй-бүлөлүк суроолор) — handoff эмес, personal_contact чакыр.
@@ -252,6 +259,33 @@ async function replyOnce(contactId: number): Promise<string | null> {
           const lastIn = history.filter((m) => m.direction === "in").at(-1)?.body ?? "";
           personalText = (await markPersonal(contact, contactId, reason, savedName, personalPhone, lastIn)) ?? "";
           return { ok: true, note: "Кардарга даяр текст автоматтык жөнөтүлөт — сен эч нерсе жазба." };
+        },
+      }),
+      send_payment_qr: tool({
+        description:
+          "Кардар төлөм QR-кодун, реквизит, карта номерин сураса же задаток салайын десе чакыр. QR сүрөтү жана реквизиттер өзү жөнөтүлөт. " +
+          "Сумманы кардардан СУРАБА жана өзүң айтпа — менеджер ырастайт.",
+        inputSchema: z.object({ purpose: z.string().describe("Эмне үчүн төлөйт: задаток, толук төлөм, кайсы заказ (белгилүү болсо)") }),
+        execute: async ({ purpose }) => {
+          const [qr, text] = [await getPayQr(), await getPayText()];
+          const who = `👤 ${escapeHtml(savedName || contact.name || "аты белгисиз")} · +${contact.wa_id}`;
+          if (!qr && !text) {
+            handedOff = true;
+            await handoff(contact, contactId, `Кардар төлөм QR-кодун сурап жатат (${purpose}). QR админкада жүктөлгөн эмес`);
+            return { ok: false, note: "QR жок, диалог менеджерге өттү. Кардарга 'Менеджер азыр QR-кодду жиберет' деп кыска жаз. Суммасын сураба." };
+          }
+          const caption = [text, "Сумманы менеджер ырастайт."].filter(Boolean).join("\n");
+          const waId = qr
+            ? await sendMedia(contact.wa_id, { url: await tempUrl(qr.path), mime: qr.mime, size: qr.size, name: "qr" }, caption)
+            : await sendText(contact.wa_id, caption);
+          await saveMessage({ contactId, direction: "out", sender: "ai", type: qr ? "image" : "text", body: qr ? `[QR-код] ${caption}` : caption, waMessageId: waId, status: "sent" });
+          const [o] = await sql<{ id: number; total: number; paid: number }[]>`SELECT id, total, paid FROM orders WHERE contact_id = ${contactId} AND stage <> 'done' ORDER BY id DESC LIMIT 1`;
+          await notifyManagers(
+            `💳 <b>Кардарга төлөм QR-коду жиберилди</b> — сумманы айтыңыз\n${who}\n📝 ${escapeHtml(purpose.slice(0, 200))}` +
+              (o ? `\n📦 Заказ №${o.id}: ${o.total} сом, төлөндү ${o.paid}` : "\n📦 Сайтта заказ ачылган жок") +
+              `\n\n<a href="https://wa.me/${contact.wa_id}">WhatsApp'та ачуу</a> · <a href="${adminUrl(`/c/${contactId}`)}">Админкада</a>`,
+          );
+          return { ok: true, note: "QR жана реквизит кардарга кетти. Аларды кайра жазба. Керек болсо бир кыска сүйлөм: 'Менеджер сумманы ырастайт'. Суммасын сураба." };
         },
       }),
       payment_claim: tool({

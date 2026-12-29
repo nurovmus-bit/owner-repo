@@ -1,10 +1,13 @@
 import { getSetting } from "@/lib/db";
 import { getKnowledge, AI_MODEL } from "@/lib/ai";
 import { saveIntegrations, saveKnowledge } from "@/app/actions";
+import { getPayQr, getPayText } from "@/lib/payqr";
 
 export const dynamic = "force-dynamic";
 
-export default async function Settings() {
+export default async function Settings({ searchParams }: { searchParams: Promise<{ qr?: string }> }) {
+  const { qr: qrMsg } = await searchParams;
+  const [payQr, payText] = [await getPayQr(), await getPayText()];
   const knowledge = await getKnowledge();
   const enabled = (await getSetting("bot_enabled", "true")) === "true";
   const [tamgaSet, nbSet, nbUrl] = [!!(await getSetting("tamga_token")), !!(await getSetting("notebook_token")), await getSetting("notebook_url")];
@@ -38,6 +41,27 @@ export default async function Settings() {
           <button className="rounded-xl bg-emerald-600 text-white px-6 py-2">Сактоо</button>
           <span className="text-xs text-slate-400">Модель: {AI_MODEL}</span>
         </div>
+      </form>
+
+      <h2 className="text-xl font-bold mt-12" id="payqr">Төлөм QR-коду</h2>
+      <p className="text-slate-500 mt-1 mb-4 text-sm">Кардар QR же реквизит сураса, бот ушул сүрөттү жана текстти жиберет. Сумманы бот айтпайт: аны менеджер ырастайт.</p>
+      {qrMsg && <p className={`mb-3 rounded-lg px-3 py-2 text-sm ${qrMsg === "ok" ? "bg-emerald-50 text-emerald-900" : "bg-red-100 text-red-800"}`}>{qrMsg === "ok" ? "Сакталды" : qrMsg}</p>}
+      <form method="post" action="/settings/qr" encType="multipart/form-data" className="space-y-4 max-w-xl">
+        {payQr
+          // eslint-disable-next-line @next/next/no-img-element
+          ? <img src={`/settings/qr?v=${encodeURIComponent(payQr.path)}`} alt="Төлөм QR-коду" className="w-48 rounded-xl border" />
+          : <p className="text-sm text-amber-800 bg-amber-100 rounded-lg px-3 py-2">QR жүктөлгөн эмес: кардар сураса, бот менеджерге өткөрөт.</p>}
+        <label className="block space-y-1">
+          <span className="text-sm font-medium">{payQr ? "Алмаштыруу үчүн жаңы сүрөт" : "QR сүрөтү"} (JPG/PNG, 4 МБга чейин)</span>
+          <input name="qr" type="file" accept="image/jpeg,image/png" className="block text-sm" />
+        </label>
+        {payQr && <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="clear" /> QR-кодду өчүрүү</label>}
+        <label className="block space-y-1">
+          <span className="text-sm font-medium">Реквизиттер (QR менен кошо кетет)</span>
+          <textarea name="pay_text" defaultValue={payText} rows={2} placeholder="Мисалы: МБанк 0705 605 111, Пануртекс"
+            className="w-full rounded-xl border border-slate-300 px-4 py-2 bg-white" />
+        </label>
+        <button className="rounded-xl bg-emerald-600 text-white px-6 py-2">QR-кодду сактоо</button>
       </form>
 
       <h2 className="text-xl font-bold mt-12" id="integrations">Тамга жана блокнот бот</h2>
