@@ -4,6 +4,7 @@ import AutoRefresh from "@/components/AutoRefresh";
 import FileGrid from "@/components/FileGrid";
 import FileUpload from "@/components/FileUpload";
 import WorkClient from "@/components/WorkClient";
+import PressPick from "@/components/PressPick";
 import { DueBar, DueTag } from "@/components/OrderTags";
 import { fmtTime } from "@/components/labels";
 import { filesFor, isPassed, orderFiles } from "@/lib/files";
@@ -43,8 +44,9 @@ export default async function Work({ params, searchParams }: {
   // DTF заказдарында печатник жана каландрчы өз акысын жазат (Тамганын айлык бөлүмүнө түшөт)
   const payer = PAY_ROLES.includes(s.role);
   // DTF акысы: печатник «ким жабыштырды» деп тандаган адамга гана көрүнөт (эски заказдарда — печатникке)
-  const dtf = payer ? (all as (SyncOrder & { presser_id?: number | null })[]).filter((o) => o.method === "DTF"
-    && (o.presser_id != null ? o.presser_id === s.id : s.role === "print" && o.route.indexOf(o.stage) > o.route.indexOf("print"))) : [];
+  const myShares = payer ? await sql<{ order_id: number; qty: number }[]>`SELECT order_id, qty FROM press_share WHERE staff_id = ${s.id}`.catch(() => []) : [];
+  const dtf = payer ? (all as (SyncOrder & { presser_id?: number | null; film_only?: boolean })[]).filter((o) => o.method === "DTF" && !o.film_only
+    && (myShares.some((x) => x.order_id === o.id) || (o.presser_id == null && s.role === "print" && o.route.indexOf(o.stage) > o.route.indexOf("print")))) : [];
   const cals = s.role === "print" ? await sql<{ id: number; name: string }[]>`SELECT id, name FROM staff WHERE role = 'cal' AND active ORDER BY name` : [];
   const tw = (s as { tamga_worker_id?: string | null }).tamga_worker_id;
   const [workers] = payer && tw && (await syncReady().catch(() => ({ tamga: false }))).tamga ? await attempt(tamgaWorkers, [] as TWorker[]) : [[] as TWorker[]];
@@ -140,7 +142,7 @@ export default async function Work({ params, searchParams }: {
                 <form method="post" action={act} className="flex flex-wrap gap-2 items-end">
                   <input type="hidden" name="id" value={o.id} />
                   <input type="hidden" name="a" value="pay" />
-                  <label className="text-sm">Канча даана<input name="qty" type="number" min="1" step="1" required defaultValue={o.n ?? undefined} className="block w-28 min-h-11 rounded-lg border px-3 text-base" /></label>
+                  <label className="text-sm">Канча даана<input name="qty" type="number" min="1" step="1" required defaultValue={myShares.find((x) => x.order_id === o.id)?.qty ?? o.n ?? undefined} className="block w-28 min-h-11 rounded-lg border px-3 text-base" /></label>
                   <label className="text-sm">1 даанага, сом<input name="rate" type="number" min="0" step="0.01" defaultValue={myRate ?? undefined} placeholder="Тамгадагы" className="block w-28 min-h-11 rounded-lg border px-3 text-base" /></label>
                   <button className="min-h-11 rounded-lg bg-emerald-700 text-white px-4 font-semibold">Жазуу</button>
                 </form>
@@ -166,15 +168,7 @@ function PrintFields({ o, me, cals }: { o: Order; me: { id: number; name: string
         <label className="text-sm">Брак, м<input name="use_waste" type="number" min="0" step="0.01" inputMode="decimal" className={num} /></label>
       </div>
       <input name="use_reason" maxLength={300} placeholder="Брак болсо, себеби" className="w-full min-h-11 rounded-lg border px-3 text-base" />
-      {dtf && (
-        <fieldset>
-          <legend className="font-semibold">Футболкага ким жабыштырды?</legend>
-          {[{ id: me.id, name: `Өзүм (${me.name})` }, ...cals].map((c, i) => (
-            <label key={c.id} className="flex items-center gap-3 min-h-11 text-base"><input type="radio" name="presser" value={c.id} required defaultChecked={i === 0} className="size-5" />{c.name}</label>
-          ))}
-          <p className="text-xs text-slate-500">Ошол адам «Менин акым» бөлүмүнөн акысын жазат. DTF каландрга барбайт, түз тапшырууга өтөт.</p>
-        </fieldset>
-      )}
+      {dtf && <PressPick people={[{ id: me.id, name: `Өзүм (${me.name})` }, ...cals]} n={(o as SyncOrder).n ?? 0} filmOnly={(o as SyncOrder).unit === "meter"} />}
     </div>
   );
 }

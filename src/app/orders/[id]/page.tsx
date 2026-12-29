@@ -7,7 +7,7 @@ import { DueBar, DueTag, PayTag } from "@/components/OrderTags";
 import SubmitButton from "@/components/SubmitButton";
 import { fmtTime } from "@/components/labels";
 import { contactFiles, designsOf, orderFiles, type FileRow } from "@/lib/files";
-import { ensurePrintLink, getEvents, usageFor, usageSummary } from "@/lib/orders";
+import { ensurePrintLink, getEvents, sharesFor, usageFor, usageSummary } from "@/lib/orders";
 import TzForm from "@/components/TzForm";
 import TzView from "@/components/TzView";
 import { defaultTzKind, tzFilled } from "@/lib/tz";
@@ -46,6 +46,7 @@ export default async function OrderPage({ params, searchParams }: {
   const linked = Boolean(o.method) && (isFlag ? conn.notebook : conn.tamga);
   const pays = o.method === "DTF" ? await payFor(o.id) : [];
   const usage = await usageFor(o.id);
+  const shares = o.method === "DTF" ? await sharesFor(o.id) : [];
   const sum = usageSummary(usage);
   const useBox = (
     <div className="rounded-lg bg-slate-100 px-3 py-2 text-sm space-y-1">
@@ -239,6 +240,8 @@ export default async function OrderPage({ params, searchParams }: {
         {o.method === "DTF" && (
           <section className={box}>
             <h2 className="font-bold text-lg">Кызматкерлердин акысы</h2>
+            {(o as { film_only?: boolean }).film_only && <p className="text-sm rounded-lg bg-slate-100 px-3 py-2">Жабыштырылбайт: кардар пленка бойдон алат</p>}
+            {shares.length > 0 && <p className="text-sm rounded-lg bg-slate-100 px-3 py-2"><b>Жабыштыргандар (печатник белгиледи):</b> {shares.map((x) => `${x.name} — ${x.qty}`).join(" · ")} · бардыгы {shares.reduce((a, x) => a + x.qty, 0)}{o.n ? ` / ${o.n}` : ""}</p>}
             {pays.length ? (
               <ul className="text-sm divide-y">
                 {pays.map((p) => (

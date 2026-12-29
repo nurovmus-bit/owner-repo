@@ -110,7 +110,8 @@ export async function finishOrder(id: number, s: Staff, f?: FormData): Promise<s
   let to = nextStage(o.route, o.stage)!;
   let note = `${WORK[o.stage]} (${s.name})`;
   let head: string | undefined;
-  let presser: number | null = null;
+  const shares: { id: number; qty: number }[] = [];
+  let filmOnly = false;
   let check: { result: string; waste: number | null; sizes: string | null } | null = null;
   if (s.role === "print" || s.role === "cal") {
     if (!f) return `№${id}: ${s.role === "print" ? "кеткен кагазды же пленканы" : "кагаз жеттиби, жоксубу"} барагыңыздан жазыңыз: ${staffUrl(s)}`;
@@ -119,10 +120,20 @@ export async function finishOrder(id: number, s: Staff, f?: FormData): Promise<s
     const dtf = method === "DTF";
     if (meters(f!.get(dtf ? "use_film" : "use_paper")) == null) return dtf ? "Кеткен DTF пленканы жазыңыз (канча метр)" : "Кеткен кагазды жазыңыз (канча метр)";
     if (dtf) {
-      const p = Number(f!.get("presser"));
-      const [ok] = p === s.id ? [{ id: s.id }] : await sql<{ id: number }[]>`SELECT id FROM staff WHERE id = ${p} AND role = 'cal' AND active`;
-      if (!ok) return "Футболкага ким жабыштырганын тандаңыз";
-      presser = p;
+      filmOnly = f!.get("film_only") === "1";
+      if (!filmOnly) {
+        const cals = await sql<{ id: number }[]>`SELECT id FROM staff WHERE role = 'cal' AND active`;
+        for (const id of [s.id, ...cals.map((c) => c.id)]) {
+          if (f!.get(`pr_${id}`) !== "1") continue;
+          const q = Number(f!.get(`prq_${id}`));
+          if (!Number.isSafeInteger(q) || q <= 0 || q > 1000000) return "Белгиленген ар бир адамга канча даана жабыштырганын жазыңыз";
+          shares.push({ id, qty: q });
+        }
+        if (!shares.length) return "Футболкага ким жабыштырганын белгилеңиз (же «Жабыштырылбайт, пленка бойдон» деп белгилеңиз)";
+        const n = (o as Order & { n?: number | null }).n;
+        const total = shares.reduce((a, x) => a + x.qty, 0);
+        if (n && total > n) return `Жабыштырылганы ${total} даана, ал эми заказ ${n} даана. Сандарды текшериңиз`;
+      }
       // DTF каландрчыларга барбайт: басып бүткөндөн кийин түз кийинки этапка
       if (to === "cal") to = nextStage(o.route, "cal")!;
     }
@@ -144,7 +155,13 @@ export async function finishOrder(id: number, s: Staff, f?: FormData): Promise<s
   if (!(await moveOrder(o, to, note))) return `№${id} заказ жылып кеткен`;
   if (s.role === "print") {
     await addUsage(id, s.name, s.id, f!);
-    if (presser) await sql`UPDATE orders SET presser_id = ${presser} WHERE id = ${id}`;
+    if (method === "DTF") await sql`UPDATE orders SET film_only = ${filmOnly}, presser_id = ${shares[0]?.id ?? null} WHERE id = ${id}`;
+    for (const x of shares) await sql`INSERT INTO press_share (order_id, staff_id, qty) VALUES (${id}, ${x.id}, ${x.qty})
+      ON CONFLICT (order_id, staff_id) DO UPDATE SET qty = press_share.qty + EXCLUDED.qty`;
+    if (shares.length) {
+      const names = await sql<{ id: number; name: string }[]>`SELECT id, name FROM staff WHERE id = ANY(${shares.map((x) => x.id)}::bigint[])`;
+      await logEvent(id, `Жабыштырды: ${shares.map((x) => `${names.find((n) => n.id === x.id)?.name ?? x.id} — ${x.qty}`).join(", ")}`);
+    } else if (filmOnly) await logEvent(id, "Жабыштырылбайт: кардар пленка бойдон алат");
   }
   if (check) {
     await sql`INSERT INTO material_use (order_id, staff_id, who, waste, result, sizes)
@@ -217,7 +234,12 @@ export function ensurePrintLink() {
       film NUMERIC(10,2), paper NUMERIC(10,2), fabric NUMERIC(10,2), waste NUMERIC(10,2), reason TEXT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now())`;
     await sql`ALTER TABLE material_use ADD COLUMN IF NOT EXISTS result TEXT, ADD COLUMN IF NOT EXISTS sizes TEXT`;
-    await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS presser_id BIGINT`;
+    await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS presser_id BIGINT, ADD COLUMN IF NOT EXISTS film_only BOOLEAN NOT NULL DEFAULT FALSE`;
+    await sql`CREATE TABLE IF NOT EXISTS press_share (
+      order_id BIGINT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+      staff_id BIGINT NOT NULL REFERENCES staff(id),
+      qty INT NOT NULL CHECK (qty > 0),
+      PRIMARY KEY (order_id, staff_id))`;
     await sql`CREATE INDEX IF NOT EXISTS material_use_order_idx ON material_use(order_id)`;
   })().catch((e) => { linkCol = null; throw e; });
   return linkCol;
@@ -258,6 +280,10 @@ export function usageSummary(list: Usage[]) {
     `${u.who}: ${u.result === "ok" ? "✅ жетти" : `${u.result === "short" ? "⚠️ жетпей калды" : "❌ брак"} (${[u.waste != null && `${u.waste} м`, u.sizes].filter(Boolean).join(", ")})`}`);
   return { used, checks };
 }
+export const sharesFor = async (id: number) => {
+  await ensurePrintLink();
+  return sql<{ staff_id: number; name: string; qty: number }[]>`SELECT p.staff_id, s.name, p.qty FROM press_share p JOIN staff s ON s.id = p.staff_id WHERE p.order_id = ${id} ORDER BY s.name`;
+};
 export const usageFor = async (id: number) => {
   await ensurePrintLink();
   return sql<Usage[]>`SELECT id, who, result, sizes, film::float8 AS film, paper::float8 AS paper, fabric::float8 AS fabric, waste::float8 AS waste, reason, created_at
