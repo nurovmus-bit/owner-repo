@@ -1,6 +1,6 @@
 /** Тапшырма (ТЗ): ар бир иштин түрүнө өз талаалары. Клиентте да, серверде да колдонулат (базага кайрылбайт). */
 export type Tz = Record<string, string>;
-export type TzField = { k: string; t: string; type?: "text" | "area" | "choice" | "places"; opts?: string[]; ph?: string };
+export type TzField = { k: string; t: string; type?: "text" | "area" | "choice" | "multi" | "places"; opts?: string[]; ph?: string };
 
 export const PLACES = ["Алды", "Арты", "Сол көкүрөк", "Оң көкүрөк", "Сол жең", "Оң жең", "Башка жер"];
 const P = (i: number) => `p${i}`;
@@ -32,6 +32,8 @@ export const TZ_KINDS: { v: string; t: string; fields: TzField[] }[] = [
     { k: "own", t: "Кездеме кимдики", type: "choice", opts: ["Биздин кездеме", "Кардардын кездемеси"] },
   ] },
   { v: "sub_cut", t: "Сублимация · крой", fields: [
+    { k: "garment", t: "Буюм", type: "choice", opts: ["Футболка", "Поло", "Шорты", "Спорт форма", "Худи", "Башка"] },
+    { k: "parts", t: "Деталдары", type: "multi", opts: ["Алды", "Арты", "Сол жең", "Оң жең", "Жака", "Башка"] },
     { k: "fabric", t: "Кездеменин түрү", ph: "Бифлекс, кулирка…" },
     { k: "pattern", t: "Лекала файлы (шилтеме)", ph: "https://drive.google.com/…" },
     { k: "sizes", t: "Размерлер жана саны", ph: "48-3 · 50-5 · 52-2" },
@@ -46,7 +48,7 @@ export const TZ_KINDS: { v: string; t: string; fields: TzField[] }[] = [
 export const tzFields = (kind: string) => [...COMMON_TOP, ...(TZ_KINDS.find((x) => x.v === kind)?.fields ?? []), ...COMMON_END];
 export const tzKindLabel = (k?: string) => TZ_KINDS.find((x) => x.v === k)?.t ?? "";
 export const defaultTzKind = (method?: string | null, unit?: string | null) =>
-  method === "DTF" && unit === "meter" ? "dtf_sticker" : method === "Сублимация" ? "sub_roll" : method === "flag" ? "flag" : method === "sewing" ? "sub_cut" : "dtf_wear";
+  method === "DTF" && unit === "meter" ? "dtf_sticker" : method === "Сублимация" ? (unit === "meter" ? "sub_roll" : "sub_cut") : method === "flag" ? "flag" : method === "sewing" ? "sub_cut" : "dtf_wear";
 
 /** Белгиленген жерлер жана өлчөмдөрү: [["Алды","25×30"], …] */
 export const tzPlaces = (tz: Tz) =>
@@ -78,6 +80,11 @@ export function tzFromForm(f: FormData): Tz {
   const put = (k: string, max = 300) => { const v = String(f.get(`tz_${k}`) ?? "").trim().slice(0, max); if (v) tz[k] = v; };
   for (const fl of tzFields(kd)) {
     if (fl.k === "link") continue; // print_link мамычасында сакталат
+    if (fl.type === "multi") {
+      const v = f.getAll(`tz_${fl.k}`).map(String).filter((x) => fl.opts?.includes(x)).join(", ");
+      if (v) tz[fl.k] = v;
+      continue;
+    }
     if (fl.type !== "places") { put(fl.k, fl.type === "area" ? 2000 : 300); continue; }
     PLACES.forEach((_, i) => { put(`${P(i)}_on`, 1); if (tz[`${P(i)}_on`]) put(`${P(i)}_size`, 40); });
     if (tz.p6_on) put("p6_name", 40);

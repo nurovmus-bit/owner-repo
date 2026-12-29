@@ -76,6 +76,15 @@ export default function OrderFields({ methods, stock, flags, init, stockErr, fla
           </div>
         </fieldset>
       )}
+      {method === "Сублимация" && (
+        <fieldset className="space-y-1">
+          <legend className="font-semibold">Сублимация кантип</legend>
+          <div className="grid grid-cols-2 gap-1 bg-slate-100 rounded-xl p-1">
+            <button type="button" onClick={() => setUnit("meter")} className={seg(u === "meter")}>Рулон (метр)</button>
+            <button type="button" onClick={() => setUnit("piece")} className={seg(u === "piece")}>Крой (даана)</button>
+          </div>
+        </fieldset>
+      )}
       <label className="block">{film ? "Болжолдуу метр (милдеттүү эмес — печатник так жазат)" : `Кол-во (${u === "meter" ? "м" : "шт"})`}
         <input name="n" type="number" min="1" max="1000000" step="1" required={!film} value={n} onChange={(e) => setN(e.target.value)} className={input} />
       </label>
@@ -107,13 +116,6 @@ export default function OrderFields({ methods, stock, flags, init, stockErr, fla
         <p className="text-xs text-slate-500">{film ? "Так сумма печатник жазган метр менен эсептелет." : ""} Себестоимость тапшырууда жазылат.</p>
       </div>
 
-      {method === "Сублимация" && <fieldset className="space-y-1">
-        <legend className="font-semibold">Единица измерения</legend>
-        <div className="grid grid-cols-2 gap-1 bg-slate-100 rounded-xl p-1">
-          <button type="button" onClick={() => setUnit("piece")} className={seg(u === "piece")}>Штука</button>
-          <button type="button" disabled={!meter} onClick={() => setUnit("meter")} className={`${seg(u === "meter")} disabled:opacity-40`}>Метр</button>
-        </div>
-      </fieldset>}
       <input type="hidden" name="unit" value={u} />
       <p className="rounded-xl border px-4 py-3 flex justify-between text-base"><span className="tracking-widest text-slate-500">ИТОГО</span><span>Приход: <b className="text-emerald-700">{fmt(total)}</b></span></p>
 

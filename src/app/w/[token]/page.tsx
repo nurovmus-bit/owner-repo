@@ -196,7 +196,7 @@ function CalFields() {
       <p className="text-sm text-slate-600 pt-1">Жетпесе же брак болсо — канчасы кайра басылышы керек:</p>
       <div className="flex flex-wrap gap-2">
         <label className="text-sm">Метр<input name="chk_m" type="number" min="0" step="0.01" inputMode="decimal" className={num} /></label>
-        <label className="text-sm flex-1 min-w-40">Размерлер (футболка болсо)<input name="chk_sizes" maxLength={300} placeholder="M-2, L-1" className="block w-full min-h-11 rounded-lg border px-2 text-base" /></label>
+        <label className="text-sm flex-1 min-w-40">Размер жана деталь (крой болсо)<input name="chk_sizes" maxLength={300} placeholder="M — арты 2, L — жең 1" className="block w-full min-h-11 rounded-lg border px-2 text-base" /></label>
       </div>
       <p className="text-xs text-slate-500">Жетпесе же брак болсо, заказ печатникке кайтат. Ал кайра басып бүткөндө сизге кайра келет.</p>
     </fieldset>

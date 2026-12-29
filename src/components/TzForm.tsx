@@ -37,6 +37,16 @@ export function TzFields({ tz, link, defKind }: { tz: Tz; link: string; defKind:
             </div>
           </fieldset>
         );
+        if (f.type === "multi") return (
+          <fieldset key={f.k} className="space-y-1">
+            <legend className="font-semibold">{f.t}</legend>
+            <div className="flex flex-wrap gap-x-5">
+              {f.opts!.map((o) => (
+                <label key={o} className="flex items-center gap-2 min-h-11 text-base"><input type="checkbox" name={name} value={o} defaultChecked={dv.split(", ").includes(o)} className="size-5" />{o}</label>
+              ))}
+            </div>
+          </fieldset>
+        );
         if (f.type === "choice") return (
           <fieldset key={f.k} className="space-y-1">
             <legend className="font-semibold">{f.t}</legend>
