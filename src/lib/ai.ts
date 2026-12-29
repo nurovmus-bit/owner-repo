@@ -4,6 +4,7 @@ import { z } from "zod";
 import { sql, getHistory, getSetting, saveMessage, isKnownCustomer, getPhonebookName, getOldChat, type Contact } from "./db";
 import { sendText, sendMedia, downloadMedia, TEST_WA } from "./whatsapp";
 import { getPayQr, getPayText } from "./payqr";
+import { reviewReply } from "./review";
 import { tempUrl } from "./files";
 import { DEFAULT_KNOWLEDGE, resolveKnowledge } from "./default-knowledge";
 import { notifyManagers, escapeHtml, adminUrl } from "./telegram";
@@ -350,8 +351,25 @@ async function replyOnce(contactId: number): Promise<string | null> {
   });
 
   // Жеке байланышка модель эмес, даяр текст жөнөтүлөт (ички маалымат кардарга чыгып кетпесин)
-  const text = (personalText ?? result.text).trim();
+  let text = (personalText ?? result.text).trim();
   if (!text) return null;
+
+  // Текшерүүчү агент: жоопту жөнөтүүдөн мурун эрежелер жана билим базасы боюнча текшерет
+  if (personalText === null && (await getSetting("review_enabled", "true")) === "true") {
+    const dialog = messages_(history).slice(-12).map((m) => `${m.role === "user" ? "Кардар" : "Бот"}: ${m.content}`).join("\n");
+    const r = await reviewReply({ knowledge, dialog, reply: text }).catch((e) => {
+      console.error("[review] ката:", e);
+      return null;
+    });
+    if (r && r.verdict === "fix" && r.reply.trim()) {
+      await saveMessage({ contactId, direction: "out", sender: "system", body: `🔎 Текшерүүчү оңдоду: ${r.issues.join("; ")}\nБаштапкысы: ${text.slice(0, 500)}` });
+      text = r.reply.trim();
+    } else if (r && r.verdict === "handoff") {
+      await saveMessage({ contactId, direction: "out", sender: "system", body: `🔎 Текшерүүчү жөнөтпөдү: ${r.issues.join("; ")}\nБоттун жообу: ${text.slice(0, 500)}` });
+      if (!handedOff) await handoff(contact, contactId, `Текшерүүчү боттун жообун токтотту: ${r.issues.join("; ").slice(0, 200)}`);
+      return null;
+    }
+  }
 
   // Ушул убакта кардар дагы жазып калса — бул жоопту жөнөтпөйбүз, жаңысы даярдалат
   const [latest] = await sql<{ id: number }[]>`

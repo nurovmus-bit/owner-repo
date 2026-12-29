@@ -3,7 +3,19 @@
   "functions": {
     "src/app/api/reminders/route.ts": {
       "maxDuration": 120,
-      "experimentalTriggers": [{ "type": "schedule/v1beta" }]
+      "experimentalTriggers": [
+        {
+          "type": "schedule/v1beta"
+        }
+      ]
+    },
+    "src/app/api/daily-report/route.ts": {
+      "maxDuration": 300,
+      "experimentalTriggers": [
+        {
+          "type": "schedule/v1beta"
+        }
+      ]
     }
   },
   "schedules": {
@@ -11,6 +23,11 @@
       "schedule": "*/5 * * * *",
       "timezone": "Asia/Bishkek",
       "function": "api/reminders"
+    },
+    "daily-report": {
+      "schedule": "0 20 * * *",
+      "timezone": "Asia/Bishkek",
+      "function": "api/daily-report"
     }
   }
 }

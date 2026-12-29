@@ -13,6 +13,8 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const [tamgaSet, nbSet, nbUrl] = [!!(await getSetting("tamga_token")), !!(await getSetting("notebook_token")), await getSetting("notebook_url")];
   const dueHour = await getSetting("due_hour", "18");
   const partnerPhone = await getSetting("partner_sew_phone", "");
+  const reviewOn = (await getSetting("review_enabled", "true")) === "true";
+  const reportOn = (await getSetting("daily_report_enabled", "true")) === "true";
   const personalPhone = ((await getSetting("personal_phone")) || process.env.PERSONAL_PHONE || "");
   return (
     <div className="h-full overflow-y-auto p-8 max-w-4xl">
@@ -30,6 +32,15 @@ export default async function Settings({ searchParams }: { searchParams: Promise
           <span className="text-sm font-medium">Жеке номериңиз (тааныштар, туугандар жазганда бот ушул номерди берет)</span>
           <input name="personal_phone" defaultValue={personalPhone} placeholder="+996 ..."
             className="w-full max-w-sm rounded-xl border border-slate-300 px-4 py-2 bg-white" />
+        </label>
+        <input type="hidden" name="agents_form" value="1" />
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" name="review_enabled" defaultChecked={reviewOn} />
+          🔎 Текшерүүчү агент: боттун ар бир жообун жөнөтүүдөн мурун текшерет (жооп 2–4 сек кечигет)
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" name="daily_report_enabled" defaultChecked={reportOn} />
+          📋 Күндүк отчёт: ар күнү 20:00дө Telegram&apos;га боттун каталары жана сунуштар
         </label>
         <label className="block space-y-1">
           <span className="text-sm font-medium">Спорттук форма тиккен өнөктөштүн номери (лекаласы жок кардарга бот ушуну берет)</span>
