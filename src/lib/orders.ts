@@ -104,7 +104,7 @@ export async function takeOrder(id: number, s: Staff): Promise<string | null> {
 export async function finishOrder(id: number, s: Staff, f?: FormData): Promise<string | null> {
   const o = await getOrder(id);
   if (!o) return `№${id} заказ табылган жок`;
-  if (o.stage !== s.role || o.taken_by !== s.id) return `№${id} заказ сиздин колуңузда эмес`;
+  if (o.stage !== s.role || (o.taken_by !== s.id && !(s.role === "cal" && o.taken_by))) return `№${id} заказ сиздин колуңузда эмес`;
   await ensurePrintLink();
   const method = (o as Order & { method?: string | null }).method;
   let to = nextStage(o.route, o.stage)!;

@@ -55,7 +55,8 @@ export default async function Work({ params, searchParams }: {
 
   const card = async (o: Order) => {
     const notes = (await getEvents(o.id)).filter((e) => e.kind === "note");
-    const own = o.taken_by === s.id && o.stage === s.role;
+    // Каландрда бир заказды бир нече киши бирге бүтүрөт: бирөө кабыл алса, каалаганы «Бүттү» басат
+    const own = o.stage === s.role && (o.taken_by === s.id || (s.role === "cal" && Boolean(o.taken_by)));
     const files = filesFor(s.role, o, await orderFiles(o.id));
     const design = s.role === "design";
     const past = o.stage !== s.role;
