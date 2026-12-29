@@ -5,8 +5,8 @@ import { getPayQr, getPayText } from "@/lib/payqr";
 
 export const dynamic = "force-dynamic";
 
-export default async function Settings({ searchParams }: { searchParams: Promise<{ qr?: string }> }) {
-  const { qr: qrMsg } = await searchParams;
+export default async function Settings({ searchParams }: { searchParams: Promise<{ qr?: string; int?: string }> }) {
+  const { qr: qrMsg, int: intMsg } = await searchParams;
   const [payQr, payText] = [await getPayQr(), await getPayText()];
   const knowledge = await getKnowledge();
   const enabled = (await getSetting("bot_enabled", "true")) === "true";
@@ -86,11 +86,12 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         Заказдар Тамгага, желектер блокнот ботко ушул ачкычтар менен жөнөтүлөт. Ачкычты чатка жазбаңыз, ушул жерге гана коюңуз.
         Коюлган ачкыч кайра көрсөтүлбөйт: алмаштыруу үчүн жаңысын жазыңыз.
       </p>
-      <form action={saveIntegrations} className="space-y-4 max-w-xl">
+      {intMsg && <p className={`mb-3 whitespace-pre-line rounded-lg px-3 py-2 text-sm max-w-xl ${/❌|туура эмес/.test(intMsg) ? "bg-red-100 text-red-800" : "bg-emerald-50 text-emerald-900"}`}>{intMsg}</p>}
+      <form action={saveIntegrations} autoComplete="off" className="space-y-4 max-w-xl">
         <label className="block space-y-1">
           <span className="text-sm font-medium">Тамганын ачкычы (Тамга → Интеграция → компаниянын ачкычы) {tamgaSet ? "✅ коюлган" : "❌ коюлган эмес"}</span>
-          <input name="tamga_token" type="password" autoComplete="off" placeholder={tamgaSet ? "Алмаштыруу үчүн жаңысын жазыңыз" : "Ачкычты ушул жерге коюңуз"}
-            className="w-full rounded-xl border border-slate-300 px-4 py-2 bg-white" />
+          <input name="tamga_token" type="text" autoComplete="off" spellCheck={false} autoCapitalize="off" data-1p-ignore data-lpignore="true" style={{ WebkitTextSecurity: "disc" } as React.CSSProperties} placeholder={tamgaSet ? "Алмаштыруу үчүн жаңысын жазыңыз" : "Ачкычты ушул жерге коюңуз"}
+            className="w-full rounded-xl border border-slate-300 px-4 py-2 bg-white font-mono" />
           {tamgaSet && <span className="flex items-center gap-2 text-sm"><input type="checkbox" name="tamga_token_clear" /> Өчүрүү</span>}
         </label>
         <label className="block space-y-1">
@@ -100,7 +101,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         </label>
         <label className="block space-y-1">
           <span className="text-sm font-medium">Блокнот боттун ачкычы (Telegram-бот → WhatsApp CRM ключи) {nbSet ? "✅ коюлган" : "❌ коюлган эмес"}</span>
-          <input name="notebook_token" type="password" autoComplete="off" placeholder={nbSet ? "Алмаштыруу үчүн жаңысын жазыңыз" : "Ачкычты ушул жерге коюңуз"}
+          <input name="notebook_token" type="text" autoComplete="off" spellCheck={false} autoCapitalize="off" data-1p-ignore data-lpignore="true" style={{ WebkitTextSecurity: "disc" } as React.CSSProperties} placeholder={nbSet ? "Алмаштыруу үчүн жаңысын жазыңыз" : "Ачкычты ушул жерге коюңуз"}
             className="w-full rounded-xl border border-slate-300 px-4 py-2 bg-white" />
           {nbSet && <span className="flex items-center gap-2 text-sm"><input type="checkbox" name="notebook_token_clear" /> Өчүрүү</span>}
         </label>

@@ -106,6 +106,21 @@ async function notebook(path: string, body?: unknown) {
   return call(nbUrl, nb, path, body);
 }
 
+/** Ачкычтарды текшерет: Тамгага жана блокнотко чыныгы суроо жиберет. */
+export async function checkConnections(): Promise<{ tamga: string; notebook: string }> {
+  cache.clear();
+  const c = await cfg();
+  const run = async (on: boolean, f: () => Promise<unknown>) => {
+    if (!on) return "коюлган эмес";
+    try { await f(); return "ok"; } catch (e) { return e instanceof Error ? e.message : "ката"; }
+  };
+  const [tamgaR, nbR] = await Promise.all([
+    run(!!c.tamga, () => tamga("/api/public/workers")),
+    run(!!(c.nb && c.nbUrl), () => notebook("/api/public/crm-flag-catalog")),
+  ]);
+  return { tamga: tamgaR, notebook: nbR };
+}
+
 // ---------- Каталогдор (60 секунд эсте сакталат) ----------
 
 const cache = new Map<string, { at: number; v: unknown }>();

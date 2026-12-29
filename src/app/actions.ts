@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { sql, saveMessage, setSetting, type Contact } from "@/lib/db";
 import { sendText } from "@/lib/whatsapp";
 
@@ -50,13 +51,27 @@ export async function saveKnowledge(formData: FormData) {
 }
 
 /** Тамга жана блокнот боттун ачкычтары. Бош калтырылса, мурунку ачкыч сакталат; ачкыч эч качан баракка чыгарылбайт. */
+const KEY_FORMAT = {
+  tamga_token: { re: /^ks_[0-9a-f]{64}$/, bad: "Тамганын ачкычы туура эмес: ал ks_ менен башталып, андан кийин 64 белги болушу керек. Сакталган жок." },
+  notebook_token: { re: /^[A-Za-z0-9_-]{43}$/, bad: "Блокноттун ачкычы туура эмес: ал так 43 белги (тамга, сан, - же _) болушу керек. Сакталган жок." },
+} as const;
+const back = (msg: string) => redirect(`/settings?int=${encodeURIComponent(msg)}#integrations`);
+
 export async function saveIntegrations(formData: FormData) {
   for (const k of ["tamga_token", "notebook_token"] as const) {
-    const v = String(formData.get(k) ?? "").trim();
+    // Көчүргөндө кошулуп калган боштук, тырмакча же "Bearer" алынып ташталат
+    const v = String(formData.get(k) ?? "").replace(/^\s*(Bearer\s+)?["'`]?|["'`]?\s*$/g, "");
     if (formData.get(`${k}_clear`)) await setSetting(k, "");
-    else if (v) await setSetting(k, v.slice(0, 500));
+    else if (v) {
+      if (!KEY_FORMAT[k].re.test(v)) back(KEY_FORMAT[k].bad);
+      await setSetting(k, v);
+    }
   }
   const url = String(formData.get("notebook_url") ?? "").trim().replace(/\/+$/, "");
   if (!url || /^https:\/\/[\w.-]+$/.test(url)) await setSetting("notebook_url", url);
+  const { checkConnections } = await import("@/lib/sync");
+  const r = await checkConnections();
+  const line = (name: string, s: string) => (s === "ok" ? `✅ ${name} туташты` : `❌ ${name}: ${s}`);
   revalidatePath("/settings");
+  back(`${line("Тамга", r.tamga)}\n${line("Блокнот", r.notebook)}`);
 }
