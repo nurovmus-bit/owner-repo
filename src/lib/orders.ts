@@ -14,9 +14,9 @@ export type Order = {
   due: string; total: number; paid: number; debt_due: string | null;
   stage_at: Date; nudges: number;
   ver: number; sent_ver: number; sent_at: Date | null; ok_ver: number; fix_at: Date | null;
-  print_link?: string | null; tz?: Tz | null;
+  print_link?: string | null; tz?: Tz | null; presser_id?: number | null;
 };
-export type Usage = { id: number; who: string; film: number | null; paper: number | null; fabric: number | null; waste: number | null; reason: string | null; created_at: Date };
+export type Usage = { id: number; who: string; result: string | null; sizes: string | null; film: number | null; paper: number | null; fabric: number | null; waste: number | null; reason: string | null; created_at: Date };
 export type OrderEvent = { id: number; kind: string; body: string; created_at: Date };
 
 export const TPL_JOB = "staff_new_job";
@@ -97,13 +97,61 @@ export async function takeOrder(id: number, s: Staff): Promise<string | null> {
   return `№${id} заказ азыр «${stageLabel(o.stage)}» этабында`;
 }
 
-export async function finishOrder(id: number, s: Staff): Promise<string | null> {
+/**
+ * Кызматкер ишин бүтүрдү. Печатник кеткен кагазды/пленканы сөзсүз жазат (DTFте ким жабыштырганын да тандайт);
+ * каландрчы печатниктин кагазы жеттиби, жетпедиби же брак болдубу — белгилейт; жетпесе/брак болсо заказ печатникке кайтат.
+ */
+export async function finishOrder(id: number, s: Staff, f?: FormData): Promise<string | null> {
   const o = await getOrder(id);
   if (!o) return `№${id} заказ табылган жок`;
   if (o.stage !== s.role || o.taken_by !== s.id) return `№${id} заказ сиздин колуңузда эмес`;
-  const to = nextStage(o.route, o.stage)!;
-  if (!(await moveOrder(o, to, `${WORK[o.stage]} (${s.name})`))) return `№${id} заказ жылып кеткен`;
-  await notifyStage(id);
+  await ensurePrintLink();
+  const method = (o as Order & { method?: string | null }).method;
+  let to = nextStage(o.route, o.stage)!;
+  let note = `${WORK[o.stage]} (${s.name})`;
+  let head: string | undefined;
+  let presser: number | null = null;
+  let check: { result: string; waste: number | null; sizes: string | null } | null = null;
+  if (s.role === "print" || s.role === "cal") {
+    if (!f) return `№${id}: ${s.role === "print" ? "кеткен кагазды же пленканы" : "кагаз жеттиби, жоксубу"} барагыңыздан жазыңыз: ${staffUrl(s)}`;
+  }
+  if (s.role === "print") {
+    const dtf = method === "DTF";
+    if (meters(f!.get(dtf ? "use_film" : "use_paper")) == null) return dtf ? "Кеткен DTF пленканы жазыңыз (канча метр)" : "Кеткен кагазды жазыңыз (канча метр)";
+    if (dtf) {
+      const p = Number(f!.get("presser"));
+      const [ok] = p === s.id ? [{ id: s.id }] : await sql<{ id: number }[]>`SELECT id FROM staff WHERE id = ${p} AND role = 'cal' AND active`;
+      if (!ok) return "Футболкага ким жабыштырганын тандаңыз";
+      presser = p;
+      // DTF каландрчыларга барбайт: басып бүткөндөн кийин түз кийинки этапка
+      if (to === "cal") to = nextStage(o.route, "cal")!;
+    }
+  }
+  if (s.role === "cal") {
+    const result = String(f!.get("check") ?? "");
+    if (!["ok", "short", "waste"].includes(result)) return "Кагаз жеттиби, жетпей калдыбы же брак болдубу — белгилеңиз";
+    const waste = meters(f!.get("chk_m"));
+    const sizes = String(f!.get("chk_sizes") ?? "").trim().slice(0, 300) || null;
+    if (result !== "ok" && waste == null && !sizes) return "Канча метр же кайсы размерлер кайра басылышы керек — жазыңыз";
+    check = { result, waste, sizes };
+    if (result !== "ok") {
+      to = "print";
+      const what = [waste != null && `${waste} м`, sizes].filter(Boolean).join(", ");
+      note = `${s.name}: ${result === "short" ? "кагаз жетпей калды" : "брак болду"} (${what}) — кайра печатка кайтты`;
+      head = `🔁 Кайра басуу керек: ${result === "short" ? "кагаз жетпей калды" : "брак"} — ${what}`;
+    }
+  }
+  if (!(await moveOrder(o, to, note))) return `№${id} заказ жылып кеткен`;
+  if (s.role === "print") {
+    await addUsage(id, s.name, s.id, f!);
+    if (presser) await sql`UPDATE orders SET presser_id = ${presser} WHERE id = ${id}`;
+  }
+  if (check) {
+    await sql`INSERT INTO material_use (order_id, staff_id, who, waste, result, sizes)
+      VALUES (${id}, ${s.id}, ${s.name}, ${check.waste}, ${check.result}, ${check.sizes})`;
+    if (check.result !== "ok") await toManagers(o, `🔁 №${id} · ${o.client}\n${note}`);
+  }
+  await notifyStage(id, head);
   return null;
 }
 
@@ -153,8 +201,8 @@ export async function toManagers(o: Order | null, text: string, short?: string) 
   if (!sent && o) await logEvent(o.id, "⚠ Менеджерге кабар кеткен жок («Эскертмелер» бөлүмүнөн Telegram'ды текшериңиз)");
 }
 
-export const jobText = (o: Order) =>
-  `№${o.id} · ${o.client}\n${o.what}, ${o.qty}\nМөөнөтү: ${dueText(o.due)}${(t => (t ? `\n${t}` : ""))(tzText(o.tz, o.print_link))}`;
+export const jobText = (o: Order, role?: string) =>
+  `№${o.id} · ${o.client}\n${o.what}, ${o.qty}\nМөөнөтү: ${dueText(o.due)}${(t => (t ? `\n${t}` : ""))(tzText(o.tz, role === "cal" ? null : o.print_link))}`;
 
 let linkCol: Promise<unknown> | null = null;
 /** Печать файлы кайда сакталганы (шилтеме же папканын жолу). Мамыча жок болсо кошулат. */
@@ -168,6 +216,8 @@ export function ensurePrintLink() {
       who TEXT NOT NULL,
       film NUMERIC(10,2), paper NUMERIC(10,2), fabric NUMERIC(10,2), waste NUMERIC(10,2), reason TEXT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now())`;
+    await sql`ALTER TABLE material_use ADD COLUMN IF NOT EXISTS result TEXT, ADD COLUMN IF NOT EXISTS sizes TEXT`;
+    await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS presser_id BIGINT`;
     await sql`CREATE INDEX IF NOT EXISTS material_use_order_idx ON material_use(order_id)`;
   })().catch((e) => { linkCol = null; throw e; });
   return linkCol;
@@ -199,9 +249,18 @@ export async function addUsage(id: number, who: string, staffId: number | null, 
   await logEvent(id, `${who}: кеткен материал — ${parts.join(", ")}`);
   return null;
 }
+/** Кыскача: «пленка 2.4 м · кагаз 3 м» жана каландрдын белгилери. */
+export function usageSummary(list: Usage[]) {
+  const sum = (k: "film" | "paper" | "fabric" | "waste") => Math.round(list.filter((u) => !u.result).reduce((s, u) => s + (u[k] ?? 0), 0) * 100) / 100;
+  const used = ([["film", "DTF пленка"], ["paper", "кагаз"], ["fabric", "кездеме"], ["waste", "печатниктин брагы"]] as const)
+    .filter(([k]) => sum(k) > 0).map(([k, t]) => `${t} ${sum(k)} м`).join(" · ");
+  const checks = list.filter((u) => u.result).map((u) =>
+    `${u.who}: ${u.result === "ok" ? "✅ жетти" : `${u.result === "short" ? "⚠️ жетпей калды" : "❌ брак"} (${[u.waste != null && `${u.waste} м`, u.sizes].filter(Boolean).join(", ")})`}`);
+  return { used, checks };
+}
 export const usageFor = async (id: number) => {
   await ensurePrintLink();
-  return sql<Usage[]>`SELECT id, who, film::float8 AS film, paper::float8 AS paper, fabric::float8 AS fabric, waste::float8 AS waste, reason, created_at
+  return sql<Usage[]>`SELECT id, who, result, sizes, film::float8 AS film, paper::float8 AS paper, fabric::float8 AS fabric, waste::float8 AS waste, reason, created_at
     FROM material_use WHERE order_id = ${id} ORDER BY id`;
 };
 export async function setPrintLink(id: number, link: string, by: string): Promise<string | null> {
@@ -221,7 +280,7 @@ export async function sendJob(o: Order, s: Staff, head: string) {
     const n = filesFor(s.role, o, await orderFiles(o.id)).length;
     const files = n ? `\n📎 Файлдар: ${n}. «Кабыл алдым» бассаңыз, ушул жерге келет.` : "";
     const msgId = (await windowOpen(s.wa_id))
-      ? await sendButtons(s.wa_id, `${head}\n${jobText(o)}${files}\n\n${staffUrl(s)}`, [{ id: `take:${o.id}`, title: "Кабыл алдым" }])
+      ? await sendButtons(s.wa_id, `${head}\n${jobText(o, s.role)}${files}\n\n${staffUrl(s)}`, [{ id: `take:${o.id}`, title: "Кабыл алдым" }])
       : await sendTemplateFull(s.wa_id, TPL_JOB, TPL_LANG, [String(o.id), `${o.what}, ${o.qty}`, dueText(o.due)], [
           { type: "quick_reply", value: `take:${o.id}` },
           { type: "url", value: s.token },
@@ -237,7 +296,7 @@ export async function sendJob(o: Order, s: Staff, head: string) {
 export async function sendAlert(o: Order, s: Staff, head: string) {
   try {
     const msgId = (await windowOpen(s.wa_id))
-      ? await sendButtons(s.wa_id, `${head}\n${jobText(o)}\n\n${staffUrl(s)}`, [{ id: `done:${o.id}`, title: WORK[o.stage] ?? "Бүттү" }])
+      ? await sendButtons(s.wa_id, `${head}\n${jobText(o, s.role)}\n\n${staffUrl(s)}`, [{ id: `done:${o.id}`, title: WORK[o.stage] ?? "Бүттү" }])
       : await sendTemplateFull(s.wa_id, TPL_ALERT, TPL_LANG, [String(o.id), `${o.what}, ${o.qty}`, `мөөнөтү ${dueText(o.due)}`]);
     await track(msgId, o.id, s.name);
   } catch (e) {

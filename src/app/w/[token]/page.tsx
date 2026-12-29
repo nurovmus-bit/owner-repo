@@ -11,6 +11,7 @@ import { ensurePrintLink, getEvents, listOrders, staffByToken, type Order } from
 import TzView from "@/components/TzView";
 import { ROLES, WORK, type Stage } from "@/lib/stages";
 import { isWorkTime } from "@/lib/worktime";
+import { sql } from "@/lib/db";
 import { PAY_ROLES, attempt, ensureSync, payFor, syncReady, tamgaWorkers, type SyncOrder, type TWorker } from "@/lib/sync";
 
 export const dynamic = "force-dynamic";
@@ -41,14 +42,15 @@ export default async function Work({ params, searchParams }: {
   await ensureSync().catch(() => undefined);
   // DTF заказдарында печатник жана каландрчы өз акысын жазат (Тамганын айлык бөлүмүнө түшөт)
   const payer = PAY_ROLES.includes(s.role);
-  const dtf = payer ? (all as SyncOrder[]).filter((o) => o.method === "DTF" && o.route.indexOf(o.stage) >= o.route.indexOf("print")
-    && !(o.stage === "print" && o.taken_by !== s.id)) : [];
+  // DTF акысы: печатник «ким жабыштырды» деп тандаган адамга гана көрүнөт (эски заказдарда — печатникке)
+  const dtf = payer ? (all as (SyncOrder & { presser_id?: number | null })[]).filter((o) => o.method === "DTF"
+    && (o.presser_id != null ? o.presser_id === s.id : s.role === "print" && o.route.indexOf(o.stage) > o.route.indexOf("print"))) : [];
+  const cals = s.role === "print" ? await sql<{ id: number; name: string }[]>`SELECT id, name FROM staff WHERE role = 'cal' AND active ORDER BY name` : [];
   const tw = (s as { tamga_worker_id?: string | null }).tamga_worker_id;
   const [workers] = payer && tw && (await syncReady().catch(() => ({ tamga: false }))).tamga ? await attempt(tamgaWorkers, [] as TWorker[]) : [[] as TWorker[]];
   const myRate = workers.find((w) => w.id === tw)?.rate;
   const mine2 = await Promise.all(dtf.map(async (o) => ({ o, p: (await payFor(o.id)).find((x) => x.staff_id === s.id) })));
 
-  const useRole = s.role === "print" || s.role === "cal";
   const card = async (o: Order) => {
     const notes = (await getEvents(o.id)).filter((e) => e.kind === "note");
     const own = o.taken_by === s.id && o.stage === s.role;
@@ -66,7 +68,7 @@ export default async function Work({ params, searchParams }: {
         <DueBar o={o} />
         <h3 className="text-xl font-bold">{o.client}</h3>
         <p>{o.what}, {o.qty}</p>
-        <TzView tz={o.tz} link={o.print_link} />
+        <TzView tz={o.tz} link={s.role === "cal" ? null : o.print_link} />
         {notes.length > 0 && (
           <ul className="text-sm bg-slate-100 rounded-lg px-3 py-2 space-y-1">
             {notes.map((e) => <li key={e.id} className="break-words"><time className="text-slate-500">{fmtTime(e.created_at)}</time> {e.body}</li>)}
@@ -91,21 +93,12 @@ export default async function Work({ params, searchParams }: {
         {past ? <p className="text-slate-600">{o.stage === "approve" ? "Кардардын жообун күтүп жатабыз" : "Печатка өттү"}</p> : o.taken_by && !own ? <p className="text-slate-600">{o.taken_name} иштеп жатат</p> : (
           <form method="post" action={act} className="space-y-2">
             <input type="hidden" name="id" value={o.id} />
-            {own && useRole && <UseFields o={o} />}
+            {own && s.role === "print" && <PrintFields o={o} me={s} cals={cals} />}
+            {own && s.role === "cal" && <CalFields />}
             <button name="a" value={own ? "done" : "take"} className="w-full min-h-14 rounded-xl bg-emerald-700 text-white text-lg font-semibold">
               {own ? WORK[o.stage] : "Кабыл алдым"}
             </button>
           </form>
-        )}
-        {past && useRole && o.route.includes(s.role as Stage) && (
-          <details className="rounded-lg border">
-            <summary className="min-h-11 px-3 flex items-center font-semibold cursor-pointer">📏 Кеткен материалды жазуу</summary>
-            <form method="post" action={act} className="p-3 space-y-2">
-              <input type="hidden" name="id" value={o.id} />
-              <UseFields o={o} open />
-              <button name="a" value="use" className="min-h-11 rounded-lg border px-4 font-semibold">Жазуу</button>
-            </form>
-          </details>
         )}
         {own && (
           <form method="post" action={act} className="flex gap-2">
@@ -161,26 +154,44 @@ export default async function Work({ params, searchParams }: {
   );
 }
 
-/** Кеткен материал: маалымат үчүн гана, бош калтырса болот. */
-function UseFields({ o, open }: { o: Order; open?: boolean }) {
-  const m = (o as SyncOrder).method;
-  const f = (name: string, t: string) => (
-    <label className="text-sm">{t}<input name={name} type="number" min="0" step="0.01" inputMode="decimal" placeholder="м" className="block w-24 min-h-11 rounded-lg border px-2 text-base" /></label>
-  );
-  const body = (
-    <div className="space-y-2 p-3 pt-0">
+const num = "block w-28 min-h-11 rounded-lg border px-2 text-base";
+/** Печатник: кеткен кагаз/пленка сөзсүз; DTFте ким жабыштырганын тандайт. */
+function PrintFields({ o, me, cals }: { o: Order; me: { id: number; name: string }; cals: { id: number; name: string }[] }) {
+  const dtf = (o as SyncOrder).method === "DTF";
+  return (
+    <div className="rounded-lg border-2 border-emerald-200 bg-emerald-50 p-3 space-y-2">
+      <p className="font-semibold">📏 Кеткен материал (сөзсүз)</p>
       <div className="flex flex-wrap gap-2">
-        {m === "DTF" ? f("use_film", "DTF пленка, м") : <>{f("use_paper", "Кагаз, м")}{f("use_fabric", "Кездеме, м")}</>}
-        {m !== "DTF" && m !== "Сублимация" && m !== "flag" && f("use_film", "Пленка, м")}
-        {f("use_waste", "Брак, м")}
+        <label className="text-sm">{dtf ? "DTF пленка, м" : "Кагаз, м"}<input name={dtf ? "use_film" : "use_paper"} type="number" min="0.01" step="0.01" inputMode="decimal" required className={num} /></label>
+        <label className="text-sm">Брак, м<input name="use_waste" type="number" min="0" step="0.01" inputMode="decimal" className={num} /></label>
       </div>
       <input name="use_reason" maxLength={300} placeholder="Брак болсо, себеби" className="w-full min-h-11 rounded-lg border px-3 text-base" />
+      {dtf && (
+        <fieldset>
+          <legend className="font-semibold">Футболкага ким жабыштырды?</legend>
+          {[{ id: me.id, name: `Өзүм (${me.name})` }, ...cals].map((c, i) => (
+            <label key={c.id} className="flex items-center gap-3 min-h-11 text-base"><input type="radio" name="presser" value={c.id} required defaultChecked={i === 0} className="size-5" />{c.name}</label>
+          ))}
+          <p className="text-xs text-slate-500">Ошол адам «Менин акым» бөлүмүнөн акысын жазат. DTF каландрга барбайт, түз тапшырууга өтөт.</p>
+        </fieldset>
+      )}
     </div>
   );
-  return open ? body : (
-    <details className="rounded-lg border">
-      <summary className="min-h-11 px-3 flex items-center text-sm font-semibold cursor-pointer">📏 Кеткен материал (милдеттүү эмес)</summary>
-      {body}
-    </details>
+}
+/** Каландрчы: печатниктин кагазы жеттиби — текшерет. Жетпесе же брак болсо, заказ печатникке кайтат. */
+function CalFields() {
+  return (
+    <fieldset className="rounded-lg border-2 border-amber-200 bg-amber-50 p-3 space-y-1">
+      <legend className="font-semibold px-1">Печатниктин кагазы</legend>
+      {([["ok", "✅ Жетти"], ["short", "⚠️ Кездемеге жетпей калды"], ["waste", "❌ Брак болуп калды"]] as const).map(([v, t]) => (
+        <label key={v} className="flex items-center gap-3 min-h-11 text-base"><input type="radio" name="check" value={v} required className="size-5" />{t}</label>
+      ))}
+      <p className="text-sm text-slate-600 pt-1">Жетпесе же брак болсо — канчасы кайра басылышы керек:</p>
+      <div className="flex flex-wrap gap-2">
+        <label className="text-sm">Метр<input name="chk_m" type="number" min="0" step="0.01" inputMode="decimal" className={num} /></label>
+        <label className="text-sm flex-1 min-w-40">Размерлер (футболка болсо)<input name="chk_sizes" maxLength={300} placeholder="M-2, L-1" className="block w-full min-h-11 rounded-lg border px-2 text-base" /></label>
+      </div>
+      <p className="text-xs text-slate-500">Жетпесе же брак болсо, заказ печатникке кайтат. Ал кайра басып бүткөндө сизге кайра келет.</p>
+    </fieldset>
   );
 }

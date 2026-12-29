@@ -7,7 +7,7 @@ import { DueBar, DueTag, PayTag } from "@/components/OrderTags";
 import SubmitButton from "@/components/SubmitButton";
 import { fmtTime } from "@/components/labels";
 import { contactFiles, designsOf, orderFiles, type FileRow } from "@/lib/files";
-import { ensurePrintLink, getEvents, usageFor } from "@/lib/orders";
+import { ensurePrintLink, getEvents, usageFor, usageSummary } from "@/lib/orders";
 import TzForm from "@/components/TzForm";
 import TzView from "@/components/TzView";
 import { defaultTzKind, tzFilled } from "@/lib/tz";
@@ -46,9 +46,14 @@ export default async function OrderPage({ params, searchParams }: {
   const linked = Boolean(o.method) && (isFlag ? conn.notebook : conn.tamga);
   const pays = o.method === "DTF" ? await payFor(o.id) : [];
   const usage = await usageFor(o.id);
-  const sumUse = (k: "film" | "paper" | "fabric" | "waste") => Math.round(usage.reduce((s, u) => s + (u[k] ?? 0), 0) * 100) / 100;
-  const useLine = ([["film", "пленка"], ["paper", "кагаз"], ["fabric", "кездеме"], ["waste", "брак"]] as const)
-    .filter(([k]) => sumUse(k) > 0).map(([k, t]) => `${t} ${sumUse(k)} м`).join(" · ");
+  const sum = usageSummary(usage);
+  const useBox = (
+    <div className="rounded-lg bg-slate-100 px-3 py-2 text-sm space-y-1">
+      <p><b>📏 Кеткен материал:</b> {sum.used || <span className="text-slate-500">печатник жаза элек</span>}</p>
+      {sum.checks.map((c, i) => <p key={i}>Каландр — {c}</p>)}
+      {usage.length > 0 && <ul className="text-xs text-slate-600">{usage.map((u) => <li key={u.id}>{fmtTime(u.created_at)} · {u.who}{u.reason ? ` · брак: ${u.reason}` : ""}</li>)}</ul>}
+    </div>
+  );
   const payStaff = o.method === "DTF" ? await sql<{ id: number; name: string }[]>`SELECT id, name FROM staff WHERE active AND role IN ('print', 'cal') ORDER BY name` : [];
 
   return (
@@ -153,12 +158,7 @@ export default async function OrderPage({ params, searchParams }: {
           {open
             ? <TzForm action={saveTz.bind(null, o.id)} tz={o.tz ?? {}} link={o.print_link ?? ""} defKind={defaultTzKind(o.method)} />
             : <TzView tz={o.tz} link={o.print_link} />}
-          {usage.length > 0 && (
-            <div className="rounded-lg bg-slate-100 px-3 py-2 text-sm">
-              <b>Кеткен материал:</b> {useLine}
-              <ul className="mt-1 text-xs text-slate-600">{usage.map((u) => <li key={u.id}>{fmtTime(u.created_at)} · {u.who}{u.reason ? ` · брак: ${u.reason}` : ""}</li>)}</ul>
-            </div>
-          )}
+          {usage.length > 0 && useBox}
         </section>
 
         <section className={box}>
@@ -198,6 +198,7 @@ export default async function OrderPage({ params, searchParams }: {
         {o.stage === "ready" && (
           <form action={giveOrder.bind(null, o.id)} className={box}>
             <h2 className="font-bold text-lg">Кардарга тапшыруу</h2>
+            {useBox}
             <fieldset className="flex flex-wrap gap-4 text-base">
               <legend className="text-sm font-semibold mb-1">Кантип төлөдү</legend>
               {PAY_METHODS.map((m, i) => (
