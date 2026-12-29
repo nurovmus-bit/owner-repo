@@ -145,6 +145,10 @@ export default async function Work({ params, searchParams }: {
     <div className="max-w-xl mx-auto p-4 space-y-6">
       <AutoRefresh ms={15000} />
       <header><h1 className="text-2xl font-bold">{s.name}</h1><p className="text-slate-600">{ROLES[s.role]}</p></header>
+      <a href="https://gettamga.com/my-salary" target="_blank" rel="noreferrer"
+        className="flex items-center justify-center gap-2 min-h-14 rounded-xl bg-blue-700 text-white text-lg font-semibold">
+        ⏰ Келдим / Кеттим / Суроо (Тамга)
+      </a>
       <WorkClient waiting={mine.filter((o) => !o.taken_by).map((o) => o.id)} open={isWorkTime()} />
       {msg && <p className="rounded-lg bg-amber-100 text-amber-900 px-3 py-2">{msg}</p>}
       {pending.length > 0 && (
