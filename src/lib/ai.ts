@@ -7,7 +7,7 @@ import { getPayQr, getPayText } from "./payqr";
 import { reviewReply } from "./review";
 import { tempUrl } from "./files";
 import { DEFAULT_KNOWLEDGE, resolveKnowledge } from "./default-knowledge";
-import { getVacation, vacationBlock } from "./vacation";
+import { getVacation, mentionsReopen, talksTerm, vacationBlock, vacationNote } from "./vacation";
 import { notifyManagers, escapeHtml, adminUrl } from "./telegram";
 
 export const AI_MODEL = process.env.AI_MODEL ?? "anthropic/claude-sonnet-5.5";
@@ -220,11 +220,13 @@ async function replyOnce(contactId: number): Promise<string | null> {
   let personalText: string | null = null;
   const partnerPhone = (await getSetting("partner_sew_phone", "")).trim();
 
+  const vac = await getVacation();
   const result = await generateText({
     model: AI_MODEL,
     instructions:
+      vacationBlock(vac) +
       buildInstructions(knowledge, contact) +
-      vacationBlock(await getVacation()) +
+      vacationBlock(vac) +
       personalBlock(savedName) +
       sportBlock(partnerPhone) +
       (known ? knownBlock(aiReplies === 0) : "") +
@@ -363,7 +365,7 @@ async function replyOnce(contactId: number): Promise<string | null> {
   const tooLong = text.length > 300;
   if (personalText === null && (tooLong || (await getSetting("review_enabled", "true")) === "true")) {
     const dialog = messages_(history).slice(-12).map((m) => `${m.role === "user" ? "Кардар" : "Бот"}: ${m.content}`).join("\n");
-    const r = await reviewReply({ knowledge, dialog, reply: text, tooLong }).catch((e) => {
+    const r = await reviewReply({ knowledge, dialog, reply: text, tooLong, vacation: vacationBlock(vac) }).catch((e) => {
       console.error("[review] ката:", e);
       return null;
     });
@@ -375,6 +377,13 @@ async function replyOnce(contactId: number): Promise<string | null> {
       if (!handedOff) await handoff(contact, contactId, `Текшерүүчү боттун жообун токтотту: ${r.issues.join("; ").slice(0, 200)}`);
       return null;
     }
+  }
+
+  // Эс алуу: маектин биринчи жообуна же мөөнөт айтылса, эскертме сөзсүз кошулат (бот унутса да)
+  if (vac?.active && personalText === null && !mentionsReopen(vac, text)) {
+    const told = history.some((m) => m.direction === "out" && mentionsReopen(vac, m.body ?? ""));
+    const lastInText = history.filter((m) => m.direction === "in").at(-1)?.body ?? "";
+    if (!told || talksTerm(text) || talksTerm(lastInText)) text = `${text}\n\n${vacationNote(vac, text)}`;
   }
 
   // Ушул убакта кардар дагы жазып калса — бул жоопту жөнөтпөйбүз, жаңысы даярдалат

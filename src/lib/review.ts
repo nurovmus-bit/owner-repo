@@ -20,11 +20,14 @@ const RULES = `ЭРЕЖЕЛЕР (бузулса — ката):
 export type Review = { verdict: "ok" | "fix" | "handoff"; reply: string; issues: string[] };
 
 /** Боттун жообун кардарга жөнөтүүдөн мурун текшерет. Ката болсо оңдойт; оңдой албаса — менеджерге. */
-export async function reviewReply(o: { knowledge: string; dialog: string; reply: string; tooLong?: boolean }): Promise<Review> {
+export async function reviewReply(o: { knowledge: string; dialog: string; reply: string; tooLong?: boolean; vacation?: string }): Promise<Review> {
   const { output } = await generateText({
     model: REVIEW_MODEL,
     instructions: `Сен Пануртекс басмаканасынын WhatsApp ботунун жоопторун кардарга жөнөтүүдөн мурун текшерүүчүсүң.
 ${RULES}
+${o.vacation ? `${o.vacation}
+Эс алуу жүрүп жатат: мөөнөттү эс алуудан кийинки күндөн эсептөө — ТУУРА (билим базасындагы "1–3 күн" эс алуу күндөрүн камтыбайт).
+Эс алуу тууралуу сөздү жооптон алып салба. Жоопто "1–3 күн" деп эс алуу айтылбаса — "fix" кылып, эс алуудан кийин жасаларын кош.` : ""}
 
 БИЛИМ БАЗАСЫ:
 ${o.knowledge.slice(0, 12000)}

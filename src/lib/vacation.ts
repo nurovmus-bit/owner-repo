@@ -31,3 +31,33 @@ export function vacationBlock(v: Vacation | null): string {
 - Суроолорго, баага жооп бере бер; заявканы кабыл ал — бирок мөөнөт ${fmt(v.reopen)} кийин гана.
 === /ЭС АЛУУ ===`;
 }
+
+const MONTHS_KY = ["январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"];
+const dm = (d: string) => { const [, m, day] = d.split("-").map(Number); return { m: m! - 1, day: day! }; };
+
+/** Эс алуу эскертмеси кардардын тилинде (жооптун тилине карап). */
+export function vacationNote(v: Vacation, sample: string): string {
+  const a = dm(v.from), b = dm(v.to), r = dm(v.reopen);
+  if (/[үөң]/i.test(sample)) {
+    const k = (x: { m: number; day: number }) => `${x.day}-${MONTHS_KY[x.m]}`;
+    return `⚠️ ${k(a)} – ${k(b)} эс алуудабыз, заказдар ${k(r)} күнүнөн баштап жасалат.`;
+  }
+  if (!/[а-яё]/i.test(sample)) {
+    const e = (x: { m: number; day: number }) => new Date(Date.UTC(2000, x.m, x.day)).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
+    return `⚠️ We are on holiday ${e(a)} – ${e(b)}; orders will be made from ${e(r)}.`;
+  }
+  return `⚠️ С ${fmt(v.from)} по ${fmt(v.to)} у нас выходные, заказы выполняем с ${fmt(v.reopen)}.`;
+}
+
+/** Жоопто эс алуудан кийинки күн айтылганбы (кайсы тилде болбосун). */
+export function mentionsReopen(v: Vacation, text: string): boolean {
+  const r = dm(v.reopen);
+  const ru = fmt(v.reopen).split(" ")[1]!.slice(0, 4);
+  const en = new Date(Date.UTC(2000, r.m, r.day)).toLocaleDateString("en-US", { month: "long", timeZone: "UTC" });
+  const t = text.toLowerCase();
+  return new RegExp(`${r.day}[\\s-]*(${ru}|${MONTHS_KY[r.m]!.slice(0, 4)})`, "i").test(t) || t.includes(`${en.toLowerCase()} ${r.day}`);
+}
+
+/** Жоопто мөөнөт айтылабы (1–3 күн, срок, даяр болот…). */
+export const talksTerm = (t: string) =>
+  /\d\s*[–-]\s*\d\s*(күн|дн|day)|срок|мөөнөт|даяр бол|будет готов|готово|ready|сколько займ|канча убакыт/i.test(t);
