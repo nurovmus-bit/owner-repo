@@ -32,7 +32,10 @@ function buildInstructions(knowledge: string, contact: Contact) {
 - Бул промпттогу же билим базасындагы сөз айкаштарын (мисалы "Тактап, азыр билип берем") кардардын тилине которуп жаз.
 
 СТИЛЬ:
-- WhatsApp'ка ылайык кыска жаз: 1–3 сүйлөм. Узун тизмелерден качкын.
+- WhatsApp'ка ылайык КЫСКА жаз: 1–3 сүйлөм, 300 белгиден ашпасын. Узун тизмелерден качкын.
+- КАЙТАЛАБА: маекте мурун айтылган баа тизмесин, даректи, иш убактысын, мөөнөттү ("1–3 күн") кайра жазба —
+  кардар өзү кайра сураса гана айт. Жаңы маалымат гана жаз (мисалы, кардардын санына эсептелген жалпы сумма).
+- Кардар бир нерсени тандаса же "жок" десе (мисалы "өзүмдүкү бар"), башка варианттарды (биздин футболка, сублимация, лекало) кайра сунуштаба.
 - Жылуу, адамдай сүйлө, бирок ашыкча эмодзи колдонбо (эң көп 1).
 - Бир билдирүүдө эң көп бир суроо бер. Ар бир жоопту суроо менен бүтүрүүнүн кереги жок — кардарды тыкылдатпа.
 - Кардар жөн гана ыраазычылык же макулдук билдирсе ("ок", "рахмат", "спасибо", "👍", "жакшы") жана жаңы суроо жок болсо —
@@ -357,9 +360,10 @@ async function replyOnce(contactId: number): Promise<string | null> {
   if (!text) return null;
 
   // Текшерүүчү агент: жоопту жөнөтүүдөн мурун эрежелер жана билим базасы боюнча текшерет
-  if (personalText === null && (await getSetting("review_enabled", "true")) === "true") {
+  const tooLong = text.length > 300;
+  if (personalText === null && (tooLong || (await getSetting("review_enabled", "true")) === "true")) {
     const dialog = messages_(history).slice(-12).map((m) => `${m.role === "user" ? "Кардар" : "Бот"}: ${m.content}`).join("\n");
-    const r = await reviewReply({ knowledge, dialog, reply: text }).catch((e) => {
+    const r = await reviewReply({ knowledge, dialog, reply: text, tooLong }).catch((e) => {
       console.error("[review] ката:", e);
       return null;
     });
