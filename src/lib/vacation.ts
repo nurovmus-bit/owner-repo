@@ -19,15 +19,13 @@ export async function getVacation(now = new Date()): Promise<Vacation | null> {
 /** Эс алуудан кийинки биринчи күндүн башы (Бишкек 00:00), UTC убакыт менен. */
 export const reopenAt = (v: Vacation) => new Date(Date.parse(`${v.reopen}T00:00:00Z`) - 6 * 36e5);
 
-/** Ботко: эс алуу жакындап калса же жүрүп жатса. */
-export function vacationBlock(v: Vacation | null, now = new Date()): string {
-  if (!v) return "";
-  const soon = Date.parse(`${v.from}T00:00:00Z`) - now.getTime() < 14 * 864e5;
-  if (!v.active && !soon) return "";
+/** Ботко: эс алуу жүрүп жатса. */
+export function vacationBlock(v: Vacation | null): string {
+  if (!v?.active) return ""; // бот эс алуунун биринчи күнүнөн баштап гана айтат
   return `
 
 === ЭС АЛУУ (эң маанилүү) ===
-Цех ${fmt(v.from)} – ${fmt(v.to)} эс алууда${v.active ? " (азыр эс алуу жүрүп жатат)" : ""}. ${fmt(v.reopen)} кайра иштейбиз.
+Цех ${fmt(v.from)} – ${fmt(v.to)} эс алууда (азыр эс алуу жүрүп жатат). ${fmt(v.reopen)} кайра иштейбиз.
 - Кардар заказ берсе же мөөнөт сураса, ушуну ачык айт: заказ ${fmt(v.reopen)} баштап жасалат, мөөнөттү ошол күндөн баштап эсепте.
 - Эс алуу күндөрүнө даяр болот, алып кетсеңиз болот, келиңиз деп ЭЧ КАЧАН убада берме.
 - Суроолорго, баага жооп бере бер; заявканы кабыл ал — бирок мөөнөт ${fmt(v.reopen)} кийин гана.
