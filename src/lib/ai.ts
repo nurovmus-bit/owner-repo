@@ -50,6 +50,8 @@ function buildInstructions(knowledge: string, contact: Contact) {
   Билбесең: "Тактап, азыр билип берем" де жана handoff_to_manager чакыр.
 - БИЗНЕСКЕ ТИЕШЕСИ ЖОК СУРОО (машина, аба ырайы, үй, саламаттык, жеке иштер, ээсине жеке кеңеш суроо ж.б. — Пануртекстин товарына,
   кызматына, заказына тиешеси жок): ага ЖООП БЕРБЕ, өз оюңду айтпа — personal_contact чакыр (система өзү чечет, кардарга сен эч нерсе жазба).
+- КАРДАР ЭМЕС, БИРОК ИШ БОЮНЧА: жумуш издеген (вакансия, резюме, "дизайнер керекпи") же жеткирүүчү/өнөктөш сунушу
+  (материал, жабдык, кызматташуу, реклама сатуу) — жооп жазба, not_a_client чакыр (система сылык жооп берип, жетекчиге жеткирет).
 - "Вопрос личный", "я не буду дальше писать", "мен мындан ары жазбайм", "бул менин ишим эмес" сыяктуу сөздөрдү ЭЧ КАЧАН жазба.
 - Кардардын телефон номерин эч качан сураба: ал WhatsApp'тан көрүнүп турат. Компаниянын атын кардар уюм атынан жазса гана сура.\n- Кардар QR-код, реквизит, карта номери сураса же "задаток салайын" десе — send_payment_qr чакыр. Кайсы QR керек деп же
   СУММАСЫН СУРАБА: сумманы менеджер айтат.
@@ -272,6 +274,42 @@ async function replyOnce(contactId: number): Promise<string | null> {
           handedOff = true;
           const lastIn = history.filter((m) => m.direction === "in").at(-1)?.body ?? "";
           personalText = (await markPersonal(contact, contactId, reason, savedName, personalPhone, lastIn)) ?? "";
+          return { ok: true, note: "Кардарга даяр текст автоматтык жөнөтүлөт — сен эч нерсе жазба." };
+        },
+      }),
+      not_a_client: tool({
+        description:
+          "Кардар эмес: жумуш издеген адам (вакансия, резюме) же жеткирүүчү/өнөктөштүн сунушу. Система сылык жооп берип, жетекчиге кабар жиберет; мындан кийин бот бул кишиге жазбайт.",
+        inputSchema: z.object({
+          kind: z.enum(["job", "offer"]).describe("job — жумуш издейт; offer — жеткирүүчү/өнөктөш сунушу"),
+          summary: z.string().describe("Кыскача: ким, эмне сунуштайт (мисалы: графикалык дизайнер, 5 жыл тажрыйба, Corel/Illustrator)"),
+        }),
+        execute: async ({ kind, summary }) => {
+          handedOff = true;
+          const lastIn = history.filter((m) => m.direction === "in").map((m) => m.body ?? "").join(" ");
+          const lang = /[үөң]/i.test(lastIn) ? "ky" : /[а-яё]/i.test(lastIn) ? "ru" : "en";
+          const T = {
+            job: {
+              ky: "Рахмат кайрылганыңызга! Маалыматыңызды жетекчиге жеткиребиз. Вакансия болсо, өзүбүз байланышабыз.",
+              ru: "Спасибо за обращение! Передадим вашу информацию руководителю. Если появится вакансия, мы с вами свяжемся.",
+              en: "Thank you for reaching out! We will pass your information to our manager and contact you if there is a vacancy.",
+            },
+            offer: {
+              ky: "Рахмат сунушуңузга! Жетекчиге жеткиребиз, кызыкса өзү байланышат.",
+              ru: "Спасибо за предложение! Передадим руководителю, при интересе он свяжется с вами.",
+              en: "Thank you for your offer! We will pass it to our manager, who will contact you if interested.",
+            },
+          } as const;
+          personalText = T[kind][lang];
+          const reason = `${kind === "job" ? "Жумуш издеген" : "Сунуш (жеткирүүчү/өнөктөш)"}: ${summary}`.slice(0, 300);
+          await sql`UPDATE contacts SET status = 'handoff', ai_enabled = false, handoff_reason = ${reason} WHERE id = ${contactId}`;
+          await saveMessage({ contactId, direction: "out", sender: "system", body: `Кардар эмес — ${reason}` });
+          await notifyManagers(
+            `${kind === "job" ? "👔 <b>Жумуш издеген</b>" : "🤝 <b>Сунуш</b> (жеткирүүчү/өнөктөш)"}\n` +
+              `👤 ${escapeHtml(savedName || contact.name || "аты белгисиз")} · +${contact.wa_id}\n📝 ${escapeHtml(summary.slice(0, 300))}\n` +
+              `Бот сылык жооп берди, андан ары жазбайт.\n\n` +
+              `<a href="https://wa.me/${contact.wa_id}">WhatsApp'та ачуу</a> · <a href="${adminUrl(`/c/${contactId}`)}">Админкада</a>`,
+          );
           return { ok: true, note: "Кардарга даяр текст автоматтык жөнөтүлөт — сен эч нерсе жазба." };
         },
       }),
